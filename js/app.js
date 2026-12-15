@@ -9448,3 +9448,77 @@ function runGuaranteedCsvImport() {
         else if (val === 'check_unpriced') showUnpricedProductsAlert();
     });
 })();
+// --- استبدال نهائي لدالة عرض المخزن (filterInventory) لمنع رسم آلاف الصفوف وتعليق المتصفح ---
+filterInventory = function() {
+    const tbody = document.getElementById('inventoryBody');
+    if (!tbody) return;
+
+    const searchEl = document.getElementById('inventorySearch');
+    const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+    const onlyLow = (typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock);
+
+    // تحديث عداد النواقص في الزر إن وجد
+    const lowBtn = document.getElementById('btnLowStockFilter');
+    if (lowBtn) {
+        let lowCount = 0;
+        for (let i = 0; i < products.length; i++) {
+            if (((products[i].stockMain || 0) + (products[i].stockSub || 0)) <= 5) lowCount++;
+        }
+        lowBtn.innerHTML = onlyLow
+            ? `<i class="bi bi-eye"></i> عرض كل الأصناف (النواقص: ${lowCount})`
+            : `<i class="bi bi-exclamation-triangle-fill"></i> نواقص المخزن (${lowCount})`;
+    }
+
+    // البحث السريع وجمع أول 80 صنف مطابق فقط للعرض على الشاشة
+    const visibleItems = [];
+    let totalMatchedCount = 0;
+
+    for (let i = 0; i < products.length; i++) {
+        const p = products[i];
+        const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+        if (onlyLow && totalQty > 5) continue;
+
+        if (!query || String(p.code).toLowerCase().includes(query) || String(p.name).toLowerCase().includes(query)) {
+            totalMatchedCount++;
+            if (visibleItems.length < 80) {
+                visibleItems.push(p);
+            }
+        }
+    }
+
+    if (visibleItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="14" style="color:#64748b; padding:15px;">لا توجد أصناف مطابقة للبحث.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = visibleItems.map(p => {
+        const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+        const avgCost = typeof getProductAvgCost === 'function' ? getProductAvgCost(p) : (p.buyPrice || 0);
+        const totalCost = totalQty * avgCost;
+        const safeName = String(p.name || '').replace(/'/g, "\\'");
+        const rowBg = totalQty <= 5 ? 'background:#fef2f2;' : '';
+
+        return `<tr style="${rowBg}">
+            <td>${p.code}</td>
+            <td><strong>${p.name}</strong></td>
+            <td>${p.stockMain || 0}</td>
+            <td>${p.stockSub || 0}</td>
+            <td><strong style="${totalQty <= 5 ? 'color:#dc2626;' : ''}">${totalQty}</strong></td>
+            <td>${(p.buyPrice || 0).toFixed(2)}</td>
+            <td style="color:#0369a1; font-weight:bold;">${avgCost.toFixed(2)}</td>
+            <td>${(p.wholesalePrice || p.sellPrice || 0).toFixed(2)}</td>
+            <td>${(p.sellPrice || 0).toFixed(2)}</td>
+            <td><strong style="color:#16a34a;">${totalCost.toFixed(2)} ج.م</strong></td>
+            <td><button class="btn-primary" onclick="editInventoryItem('${p.code}')"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+            <td><button class="btn-save" onclick="printProductBarcode('${p.code}', '${safeName}', ${totalQty})"><i class="bi bi-upc-scan"></i> باركود</button></td>
+            <td><button class="btn-clear" onclick="deleteInventoryItem('${p.code}')"><i class="bi bi-trash"></i> حذف</button></td>
+            <td><button type="button" class="btn-primary" style="background:#0f4c81; padding:5px 9px; font-size:0.82rem;" onclick="openProductMovementCard('${p.code}')"><i class="bi bi-clock-history"></i> الحركة</button></td>
+        </tr>`;
+    }).join('');
+
+    if (totalMatchedCount > 80) {
+        tbody.innerHTML += `<tr><td colspan="14" style="background:#eff6ff; color:#1e3a8a; font-weight:bold; padding:10px;">عرض أول 80 صنف من إجمالي (${totalMatchedCount}) صنف — اكتب اسم الصنف أو الكود في البحث بالأعلى للوصول الفوري.</td></tr>`;
+    }
+};
+
+filterInventory();
