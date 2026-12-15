@@ -9522,40 +9522,6 @@ filterInventory = function() {
 };
 
 filterInventory();
-// --- تسريع شامل (Lazy Tab Rendering): رسم التبويب المفتوح أمامك فقط لمنع أي بطء ---
-(function enableInstantTabRendering() {
-    const _origRenderAll = renderAll;
 
-    renderAll = function() {
-        const tab = typeof currentTab !== 'undefined' ? currentTab : 'sales';
 
-        // 1. إذا كنا في شاشة فاتورة (مبيعات / مشتريات / مرتجعات) -> نرسم جدول الفاتورة الحالية فقط
-        const mode = typeof tabToMode !== 'undefined' ? tabToMode[tab] : null;
-        if (mode && typeof renderCart === 'function') {
-            renderCart(mode);
-            if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
-            return;
-        }
 
-        // 2. إذا كنا في شاشة المخزن -> نرسم جدول المخزن السريع فقط
-        if (tab === 'inventory') {
-            if (typeof filterInventory === 'function') filterInventory();
-            if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
-            return;
-        }
-
-        // 3. لباقي الشاشات (الخزينة / العملاء / الموردين / العمال / التحويلات) -> ننفذ الرسم العادي
-        _origRenderAll();
-    };
-
-    // عند التنقل بين التبويبات، نرسم التبويب الجديد فوراً في لحظته
-    if (typeof openTab === 'function') {
-        const _origOpenTab = openTab;
-        openTab = function(tabId, btnEl) {
-            _origOpenTab(tabId, btnEl);
-            renderAll();
-        };
-    }
-
-    renderAll();
-})();
