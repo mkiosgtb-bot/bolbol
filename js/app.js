@@ -8894,10 +8894,6 @@ const LargeProductsDB = {
         }
     }
 };
-
-
-
-
 // تحميل الأصناف الضخمة من IndexedDB تلقائياً عند فتح البرنامج
 (async function bootLargeProductsFromIDB() {
     const idbProducts = await LargeProductsDB.loadProducts();
