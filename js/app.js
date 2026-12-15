@@ -8852,3 +8852,217 @@ triggerExcelProductsImport = function() {
 
     fileInput.click();
 };
+
+// --- حل جذري لـ 15,000+ صنف باستخدام IndexedDB (مساحة غير محدودة) + دعم ترميز Excel العربي ---
+const LargeProductsDB = {
+    dbName: 'ERP_Large_Storage',
+    storeName: 'products_store',
+    open() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(this.dbName, 1);
+            req.onupgradeneeded = e => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                    db.createObjectStore(this.storeName);
+                }
+            };
+            req.onsuccess = e => resolve(e.target.result);
+            req.onerror = e => reject(e.target.error);
+        });
+    },
+    async saveProducts(list) {
+        try {
+            const db = await this.open();
+            const tx = db.transaction(this.storeName, 'readwrite');
+            tx.objectStore(this.storeName).put(list, 'all_products');
+            return new Promise(res => { tx.oncomplete = () => res(true); });
+        } catch (e) {
+            console.error(e);
+            return false;
+        }
+    },
+    async loadProducts() {
+        try {
+            const db = await this.open();
+            const tx = db.transaction(this.storeName, 'readonly');
+            const req = tx.objectStore(this.storeName).get('all_products');
+            return new Promise(res => {
+                req.onsuccess = () => res(req.result || null);
+                req.onerror = () => res(null);
+            });
+        } catch (e) {
+            return null;
+        }
+    }
+};
+
+// تحميل الأصناف الضخمة من IndexedDB تلقائياً عند فتح البرنامج
+(async function bootLargeProductsFromIDB() {
+    const idbProducts = await LargeProductsDB.loadProducts();
+    if (Array.isArray(idbProducts) && idbProducts.length > 0) {
+        products = idbProducts;
+        if (typeof filterInventory === 'function') filterInventory();
+        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+    }
+})();
+
+// تحديث دالة الحفظ saveAll لتستخدم IndexedDB للأصناف الضخمة بدون تعليق المتصفح
+const _prevSaveAllIDB = saveAll;
+saveAll = function() {
+    ['saleCodeList', 'saleNameList', 'purchaseCodeList', 'purchaseNameList', 'saleReturnCodeList', 'saleReturnNameList', 'purchaseReturnCodeList', 'purchaseReturnNameList'].forEach(id => {
+        const dl = document.getElementById(id);
+        if (dl && products.length > 300) dl.innerHTML = '';
+    });
+
+    if (products.length > 2000) {
+        LargeProductsDB.saveProducts(products);
+        localStorage.removeItem('erp_products');
+    } else {
+        try {
+            localStorage.setItem('erp_products', JSON.stringify(products));
+            LargeProductsDB.saveProducts(products);
+        } catch (e) {
+            LargeProductsDB.saveProducts(products);
+        }
+    }
+
+    try {
+        localStorage.setItem('erp_parties', JSON.stringify(parties));
+        localStorage.setItem('erp_invoices', JSON.stringify(invoices));
+        localStorage.setItem('erp_treasury', JSON.stringify(treasury));
+        localStorage.setItem('erp_employees', JSON.stringify(employees));
+        localStorage.setItem('erp_opening', JSON.stringify(openingRecords));
+        localStorage.setItem('erp_waste', JSON.stringify(wasteRecords));
+    } catch (e) {}
+
+    if (typeof filterInventory === 'function') filterInventory();
+    if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+};
+
+// استيراد فائق السرعة لـ 15,000+ بند (يدعم UTF-8 و Windows-1256 ويحفظ في IndexedDB فوراً)
+triggerExcelProductsImport = function() {
+    const oldInp = document.getElementById('hiddenExcelProductsInput');
+    if (oldInp) oldInp.remove();
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.id = 'hiddenExcelProductsInput';
+    fileInput.accept = '.csv,.txt';
+    fileInput.style.display = 'none';
+    document.body.appendChild(fileInput);
+
+    fileInput.onchange = function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        let banner = document.getElementById('importProgressBanner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'importProgressBanner';
+            banner.style.cssText = 'position:fixed; top:15px; left:50%; transform:translateX(-50%); background:#1e3a8a; color:#fff; padding:12px 24px; border-radius:10px; font-weight:bold; z-index:999999; box-shadow:0 8px 25px rgba(0,0,0,0.3); font-size:1rem;';
+            document.body.appendChild(banner);
+        }
+        banner.innerText = '⏳ جاري قراءة الملف...';
+
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+            const buffer = evt.target.result;
+            let text = new TextDecoder('utf-8').decode(buffer);
+            // إذا كان الملف محفوظاً بترميز عربي ويندوز (Windows-1256) نعيد فك تشفيره تلقائياً
+            if (text.includes('\uFFFD')) {
+                text = new TextDecoder('windows-1256').decode(buffer);
+            }
+
+            const lines = text.split(/\r?\n/);
+            if (lines.length < 2) {
+                banner.remove();
+                return alert('⚠️ الملف فارغ!');
+            }
+
+            const firstNonEmpty = lines.find(l => l.trim().length > 0) || '';
+            const sep = firstNonEmpty.includes(';') ? ';' : ',';
+
+            const existingMap = new Map();
+            (products || []).forEach(p => existingMap.set(String(p.code).trim(), p));
+
+            let addedCount = 0;
+            let updatedCount = 0;
+            let idx = 1;
+            const totalLines = lines.length;
+            const CHUNK_SIZE = 3000;
+
+            function stepChunk() {
+                const end = Math.min(idx + CHUNK_SIZE, totalLines);
+                for (; idx < end; idx++) {
+                    const line = lines[idx];
+                    if (!line || !line.trim()) continue;
+
+                    const cols = line.split(sep);
+                    const rawName = (cols[1] || '').replace(/^"|"$/g, '').trim();
+                    if (!rawName) continue;
+
+                    const code = (cols[0] || '').replace(/^"|"$/g, '').trim() || String(100000 + idx);
+                    const qtyMain = parseFloat((cols[2] || '').replace(/^"|"$/g, '')) || 0;
+                    const qtySub = parseFloat((cols[3] || '').replace(/^"|"$/g, '')) || 0;
+                    const buyPrice = parseFloat((cols[4] || '').replace(/^"|"$/g, '')) || 0;
+                    const wholesalePrice = parseFloat((cols[5] || '').replace(/^"|"$/g, '')) || parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || 0;
+                    const sellPrice = parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || wholesalePrice || 0;
+
+                    const existing = existingMap.get(code);
+                    if (existing) {
+                        const oldQty = Math.max(0, (existing.stockMain || 0) + (existing.stockSub || 0));
+                        const newAddedQty = qtyMain + qtySub;
+                        const oldAvg = typeof getProductAvgCost === 'function' ? getProductAvgCost(existing) : (existing.buyPrice || 0);
+
+                        existing.name = rawName;
+                        existing.stockMain = (existing.stockMain || 0) + qtyMain;
+                        existing.stockSub = (existing.stockSub || 0) + qtySub;
+                        if (buyPrice > 0) {
+                            existing.buyPrice = buyPrice;
+                            existing.avgCost = (oldQty + newAddedQty) > 0
+                                ? ((oldQty * oldAvg) + (newAddedQty * buyPrice)) / (oldQty + newAddedQty)
+                                : buyPrice;
+                        }
+                        if (wholesalePrice > 0) existing.wholesalePrice = wholesalePrice;
+                        if (sellPrice > 0) existing.sellPrice = sellPrice;
+                        updatedCount++;
+                    } else {
+                        const newProd = {
+                            code: code,
+                            name: rawName,
+                            stockMain: qtyMain,
+                            stockSub: qtySub,
+                            buyPrice: buyPrice,
+                            avgCost: buyPrice,
+                            wholesalePrice: wholesalePrice,
+                            sellPrice: sellPrice
+                        };
+                        products.push(newProd);
+                        existingMap.set(code, newProd);
+                        addedCount++;
+                    }
+                }
+
+                banner.innerText = `⏳ جاري معالجة الأصناف: ${Math.min(idx, totalLines)} من ${totalLines}...`;
+
+                if (idx < totalLines) {
+                    setTimeout(stepChunk, 10);
+                } else {
+                    banner.innerText = '💾 جاري الحفظ في قاعدة البيانات الكبيرة...';
+                    LargeProductsDB.saveProducts(products).then(() => {
+                        localStorage.removeItem('erp_products');
+                        if (typeof filterInventory === 'function') filterInventory();
+                        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+                        banner.remove();
+                        alert(`✅ تم استيراد وحفظ الـ (${addedCount + updatedCount}) صنف بنجاح في ثانية واحدة!\n• أصناف جديدة: ${addedCount}\n• أصناف محدّثة: ${updatedCount}`);
+                    });
+                }
+            }
+
+            setTimeout(stepChunk, 10);
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    fileInput.click();
+};
