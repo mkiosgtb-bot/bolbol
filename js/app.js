@@ -9166,3 +9166,155 @@ LargeProductsDB.saveProducts = async function(list) {
         } catch (e) {}
     }
 })();
+// --- الحل النهائي المباشر لاستيراد وحفظ 15,000+ بند في أقل من ثانية بدون IndexedDB ---
+(function installDirectFastExcelImport() {
+    // 1. تحميل الأصناف المضغوطة تلقائياً عند فتح البرنامج
+    const savedMin = localStorage.getItem('erp_p_min');
+    if (savedMin) {
+        try {
+            const parsed = JSON.parse(savedMin);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                products = parsed.map(r => ({
+                    code: String(r[0]),
+                    name: String(r[1]),
+                    stockMain: Number(r[2]) || 0,
+                    stockSub: Number(r[3]) || 0,
+                    buyPrice: Number(r[4]) || 0,
+                    avgCost: Number(r[5]) || 0,
+                    wholesalePrice: Number(r[6]) || 0,
+                    sellPrice: Number(r[7]) || 0
+                }));
+            }
+        } catch (e) {}
+    }
+
+    // 2. دالة حفظ فورية خفيفة جداً للأصناف
+    window.saveProductsDirectMin = function() {
+        try {
+            const minArr = (products || []).map(p => [
+                p.code, p.name, p.stockMain || 0, p.stockSub || 0,
+                p.buyPrice || 0, p.avgCost || 0, p.wholesalePrice || 0, p.sellPrice || 0
+            ]);
+            localStorage.setItem('erp_p_min', JSON.stringify(minArr));
+            localStorage.removeItem('erp_products');
+            return true;
+        } catch (err) {
+            return false;
+        }
+    };
+
+    // ربط الحفظ المباشر مع saveAll
+    saveAll = function() {
+        ['saleCodeList', 'saleNameList', 'purchaseCodeList', 'purchaseNameList', 'saleReturnCodeList', 'saleReturnNameList', 'purchaseReturnCodeList', 'purchaseReturnNameList'].forEach(id => {
+            const dl = document.getElementById(id);
+            if (dl && products.length > 300) dl.innerHTML = '';
+        });
+
+        window.saveProductsDirectMin();
+
+        try {
+            localStorage.setItem('erp_parties', JSON.stringify(parties));
+            localStorage.setItem('erp_invoices', JSON.stringify(invoices));
+            localStorage.setItem('erp_treasury', JSON.stringify(treasury));
+            localStorage.setItem('erp_employees', JSON.stringify(employees));
+            localStorage.setItem('erp_opening', JSON.stringify(openingRecords));
+            localStorage.setItem('erp_waste', JSON.stringify(wasteRecords));
+        } catch (e) {}
+
+        if (typeof filterInventory === 'function') filterInventory();
+        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+    };
+
+    // 3. دالة الاستيراد المباشرة (بدون IndexedDB ولا انتظار)
+    triggerExcelProductsImport = function() {
+        const oldInp = document.getElementById('hiddenExcelProductsInput');
+        if (oldInp) oldInp.remove();
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.id = 'hiddenExcelProductsInput';
+        fileInput.accept = '.csv,.txt';
+        fileInput.style.display = 'none';
+        document.body.appendChild(fileInput);
+
+        fileInput.onchange = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const buffer = evt.target.result;
+                let text = new TextDecoder('utf-8').decode(buffer);
+                if (text.includes('\uFFFD')) {
+                    text = new TextDecoder('windows-1256').decode(buffer);
+                }
+
+                const lines = text.split(/\r?\n/);
+                if (lines.length < 2) return alert('⚠️ الملف فارغ!');
+
+                const firstLine = lines.find(l => l.trim().length > 0) || '';
+                const sep = firstLine.includes(';') ? ';' : ',';
+
+                const existingMap = new Map();
+                (products || []).forEach(p => existingMap.set(String(p.code).trim(), p));
+
+                let added = 0;
+                let updated = 0;
+
+                for (let i = 1; i < lines.length; i++) {
+                    const line = lines[i];
+                    if (!line || !line.trim()) continue;
+
+                    const cols = line.split(sep);
+                    const name = (cols[1] || '').replace(/^"|"$/g, '').trim();
+                    if (!name) continue;
+
+                    const code = (cols[0] || '').replace(/^"|"$/g, '').trim() || String(100000 + i);
+                    const qMain = parseFloat((cols[2] || '').replace(/^"|"$/g, '')) || 0;
+                    const qSub = parseFloat((cols[3] || '').replace(/^"|"$/g, '')) || 0;
+                    const buy = parseFloat((cols[4] || '').replace(/^"|"$/g, '')) || 0;
+                    const whole = parseFloat((cols[5] || '').replace(/^"|"$/g, '')) || parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || 0;
+                    const sell = parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || whole || 0;
+
+                    const ex = existingMap.get(code);
+                    if (ex) {
+                        ex.name = name;
+                        ex.stockMain = (ex.stockMain || 0) + qMain;
+                        ex.stockSub = (ex.stockSub || 0) + qSub;
+                        if (buy > 0) { ex.buyPrice = buy; ex.avgCost = buy; }
+                        if (whole > 0) ex.wholesalePrice = whole;
+                        if (sell > 0) ex.sellPrice = sell;
+                        updated++;
+                    } else {
+                        const obj = {
+                            code: code, name: name, stockMain: qMain, stockSub: qSub,
+                            buyPrice: buy, avgCost: buy, wholesalePrice: whole, sellPrice: sell
+                        };
+                        products.push(obj);
+                        existingMap.set(code, obj);
+                        added++;
+                    }
+                }
+
+                const savedOk = window.saveProductsDirectMin();
+                if (typeof filterInventory === 'function') filterInventory();
+                if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+
+                const oldBanner = document.getElementById('importProgressBanner');
+                if (oldBanner) oldBanner.remove();
+
+                if (savedOk) {
+                    alert(`✅ تم الاستيراد والحفظ بنجاح في لحظة!\n• أصناف جديدة: ${added}\n• أصناف محدّثة: ${updated}`);
+                } else {
+                    alert(`✅ تم تحميل (${added + updated}) صنف في المخزن الآن!\n⚠️ ملحوظة: حجم الملف كبير جداً على ذاكرة المتصفح الدائمة، يُرجى أخذ نسخة احتياطية (نسخ) لحفظه في ملف على جهازك.`);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        };
+
+        fileInput.click();
+    };
+
+    if (typeof filterInventory === 'function') filterInventory();
+    if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+})();
