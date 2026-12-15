@@ -8895,7 +8895,7 @@ const LargeProductsDB = {
         }
     }
 };
-var LargeProductsDB = LargeProductsDB || { dbName: 'ERP_Large_Storage', storeName: 'products_store', loadProducts: async () => null, saveProducts: async () => false };
+
 
 // تحميل الأصناف الضخمة من IndexedDB تلقائياً عند فتح البرنامج
 (async function bootLargeProductsFromIDB() {
