@@ -8725,3 +8725,130 @@ importBackup = function(event) {
     attachSmartAutocomplete('purchaseReturn_code', 'purchaseReturnCodeList', true);
     attachSmartAutocomplete('purchaseReturn_name', 'purchaseReturnNameList', false);
 })();
+
+// --- معالج استيراد الملفات الضخمة (15,000+ بند) على دفعات ذكية بدون أي تجمد للمتصفح ---
+triggerExcelProductsImport = function() {
+    const oldInp = document.getElementById('hiddenExcelProductsInput');
+    if (oldInp) oldInp.remove();
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.id = 'hiddenExcelProductsInput';
+    fileInput.accept = '.csv,.txt';
+    fileInput.style.display = 'none';
+    document.body.appendChild(fileInput);
+
+    fileInput.onchange = function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        // إظهار شريط تقدم حي فوق الشاشة
+        let banner = document.getElementById('importProgressBanner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'importProgressBanner';
+            banner.style.cssText = 'position:fixed; top:15px; left:50%; transform:translateX(-50%); background:#1e3a8a; color:#fff; padding:12px 24px; border-radius:10px; font-weight:bold; z-index:999999; box-shadow:0 8px 25px rgba(0,0,0,0.3); font-size:1rem;';
+            document.body.appendChild(banner);
+        }
+        banner.innerText = '⏳ جاري قراءة الملف...';
+
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+            const text = evt.target.result || '';
+            const lines = text.split(/\r?\n/);
+            if (lines.length < 2) {
+                banner.remove();
+                return alert('⚠️ الملف فارغ!');
+            }
+
+            const firstNonEmpty = lines.find(l => l.trim().length > 0) || '';
+            const sep = firstNonEmpty.includes(';') ? ';' : ',';
+
+            const existingMap = new Map();
+            (products || []).forEach(p => existingMap.set(String(p.code).trim(), p));
+
+            let addedCount = 0;
+            let updatedCount = 0;
+            let idx = 1;
+            const totalLines = lines.length;
+            const CHUNK_SIZE = 2000;
+
+            function processNextChunk() {
+                const end = Math.min(idx + CHUNK_SIZE, totalLines);
+                for (; idx < end; idx++) {
+                    const line = lines[idx].trim();
+                    if (!line) continue;
+
+                    const cols = line.split(sep);
+                    const rawName = (cols[1] || '').replace(/^"|"$/g, '').trim();
+                    if (!rawName) continue;
+
+                    const code = (cols[0] || '').replace(/^"|"$/g, '').trim() || String(100000 + idx);
+                    const qtyMain = parseFloat((cols[2] || '').replace(/^"|"$/g, '')) || 0;
+                    const qtySub = parseFloat((cols[3] || '').replace(/^"|"$/g, '')) || 0;
+                    const buyPrice = parseFloat((cols[4] || '').replace(/^"|"$/g, '')) || 0;
+                    const wholesalePrice = parseFloat((cols[5] || '').replace(/^"|"$/g, '')) || parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || 0;
+                    const sellPrice = parseFloat((cols[6] || '').replace(/^"|"$/g, '')) || wholesalePrice || 0;
+
+                    const existing = existingMap.get(code);
+                    if (existing) {
+                        const oldQty = Math.max(0, (existing.stockMain || 0) + (existing.stockSub || 0));
+                        const newAddedQty = qtyMain + qtySub;
+                        const oldAvg = typeof getProductAvgCost === 'function' ? getProductAvgCost(existing) : (existing.buyPrice || 0);
+
+                        existing.name = rawName;
+                        existing.stockMain = (existing.stockMain || 0) + qtyMain;
+                        existing.stockSub = (existing.stockSub || 0) + qtySub;
+                        if (buyPrice > 0) {
+                            existing.buyPrice = buyPrice;
+                            existing.avgCost = (oldQty + newAddedQty) > 0
+                                ? ((oldQty * oldAvg) + (newAddedQty * buyPrice)) / (oldQty + newAddedQty)
+                                : buyPrice;
+                        }
+                        if (wholesalePrice > 0) existing.wholesalePrice = wholesalePrice;
+                        if (sellPrice > 0) existing.sellPrice = sellPrice;
+                        updatedCount++;
+                    } else {
+                        const newProd = {
+                            code: code,
+                            name: rawName,
+                            stockMain: qtyMain,
+                            stockSub: qtySub,
+                            buyPrice: buyPrice,
+                            avgCost: buyPrice,
+                            wholesalePrice: wholesalePrice,
+                            sellPrice: sellPrice
+                        };
+                        products.push(newProd);
+                        existingMap.set(code, newProd);
+                        addedCount++;
+                    }
+                }
+
+                banner.innerText = `⏳ جاري معالجة الأصناف: ${Math.min(idx, totalLines)} من ${totalLines}...`;
+
+                if (idx < totalLines) {
+                    setTimeout(processNextChunk, 15);
+                } else {
+                    banner.innerText = '💾 جاري حفظ البيانات وعرض المخزن...';
+                    setTimeout(() => {
+                        try {
+                            localStorage.setItem('erp_products', JSON.stringify(products));
+                        } catch (err) {
+                            alert('⚠️ تنبيه: حجم الملف تجاوز مساحة المتصفح (5MB)، تم تحميل جزء من الأصناف فقط.');
+                        }
+                        if (typeof filterInventory === 'function') filterInventory();
+                        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+                        banner.remove();
+                        alert(`✅ تم الاستيراد بنجاح بدون أي تعليق!\n• أصناف جديدة: ${addedCount}\n• أصناف محدّثة: ${updatedCount}`);
+                    }, 30);
+                }
+            }
+
+            setTimeout(processNextChunk, 15);
+        };
+        reader.readAsText(file, 'UTF-8');
+    };
+
+    fileInput.click();
+};
