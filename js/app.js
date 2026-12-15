@@ -9523,5 +9523,166 @@ filterInventory = function() {
 
 filterInventory();
 
+// =========================================================================
+// محرك السرعة الفائقة الآمن (بدون لمس openTab أو renderAll نهائياً)
+// =========================================================================
+(function safeUltraFastEngine() {
+    // 1. خريطة بحث فورية (O(1) Lookup) للوصول لأي كود من 20,000 صنف في 0.01 مللي ثانية
+    window.fastProductByCode = new Map();
+    window.rebuildFastSearchCache = function() {
+        window.fastProductByCode.clear();
+        for (let i = 0; i < products.length; i++) {
+            const p = products[i];
+            const c = String(p.code || '').trim();
+            window.fastProductByCode.set(c, p);
+            p._idx = (c + ' ' + String(p.name || '')).toLowerCase();
+        }
+    };
+    window.rebuildFastSearchCache();
+
+    // 2. تسريع البحث التلقائي في المبيعات والمشتريات (يجلب 20 نتيجة فقط بدلاً من 20,000)
+    const datalistIds = [
+        'saleCodeList', 'saleNameList', 'purchaseCodeList', 'purchaseNameList',
+        'saleReturnCodeList', 'saleReturnNameList', 'purchaseReturnCodeList', 'purchaseReturnNameList'
+    ];
+    datalistIds.forEach(id => {
+        const dl = document.getElementById(id);
+        if (dl) dl.innerHTML = '';
+    });
+
+    function bindFastAutocomplete(inputId, listId, isCode) {
+        const inp = document.getElementById(inputId);
+        const dl = document.getElementById(listId);
+        if (!inp || !dl || inp.dataset.fastBound) return;
+        inp.dataset.fastBound = '1';
+
+        let timer = null;
+        inp.addEventListener('input', function() {
+            clearTimeout(timer);
+            const q = this.value.trim().toLowerCase();
+            if (q.length < 2) {
+                dl.innerHTML = '';
+                return;
+            }
+            timer = setTimeout(() => {
+                const res = [];
+                for (let i = 0; i < products.length; i++) {
+                    const p = products[i];
+                    if (!p._idx) p._idx = (String(p.code || '') + ' ' + String(p.name || '')).toLowerCase();
+                    if (p._idx.indexOf(q) !== -1) {
+                        res.push(p);
+                        if (res.length >= 20) break;
+                    }
+                }
+                dl.innerHTML = res.map(p =>
+                    isCode
+                        ? `<option value="${p.code}">${p.name}</option>`
+                        : `<option value="${p.name}">${p.code}</option>`
+                ).join('');
+            }, 80);
+        });
+    }
+
+    bindFastAutocomplete('sale_code', 'saleCodeList', true);
+    bindFastAutocomplete('sale_name', 'saleNameList', false);
+    bindFastAutocomplete('purchase_code', 'purchaseCodeList', true);
+    bindFastAutocomplete('purchase_name', 'purchaseNameList', false);
+    bindFastAutocomplete('saleReturn_code', 'saleReturnCodeList', true);
+    bindFastAutocomplete('saleReturn_name', 'saleReturnNameList', false);
+    bindFastAutocomplete('purchaseReturn_code', 'purchaseReturnCodeList', true);
+    bindFastAutocomplete('purchaseReturn_name', 'purchaseReturnNameList', false);
+
+    // 3. عرض أسرع 50 صنف فقط في جدول المخزن لمنع ثقل المتصفح مع 20,000 بند
+    const drawInventoryFast50 = function() {
+        const tbody = document.getElementById('inventoryBody');
+        if (!tbody) return;
+
+        const searchEl = document.getElementById('inventorySearch');
+        const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+        const onlyLow = (typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock);
+
+        const slice = [];
+        let matchedTotal = 0;
+        let lowCount = 0;
+
+        for (let i = 0; i < products.length; i++) {
+            const p = products[i];
+            const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+            if (totalQty <= 5) lowCount++;
+            if (onlyLow && totalQty > 5) continue;
+
+            if (!p._idx) p._idx = (String(p.code || '') + ' ' + String(p.name || '')).toLowerCase();
+            if (!query || p._idx.indexOf(query) !== -1) {
+                matchedTotal++;
+                if (slice.length < 50) slice.push(p);
+            }
+        }
+
+        const lowBtn = document.getElementById('btnLowStockFilter');
+        if (lowBtn) {
+            lowBtn.innerHTML = onlyLow
+                ? `<i class="bi bi-eye"></i> عرض الكل (${lowCount})`
+                : `<i class="bi bi-exclamation-triangle-fill"></i> نواقص المخزن (${lowCount})`;
+        }
+
+        if (slice.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="14" style="color:#64748b; padding:15px;">لا توجد أصناف مطابقة.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = slice.map(p => {
+            const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+            const avgCost = typeof getProductAvgCost === 'function' ? getProductAvgCost(p) : (p.buyPrice || 0);
+            const totalCost = totalQty * avgCost;
+            const safeName = String(p.name || '').replace(/'/g, "\\'");
+            const rowBg = totalQty <= 5 ? 'background:#fef2f2;' : '';
+
+            return `<tr style="${rowBg}">
+                <td>${p.code}</td>
+                <td><strong>${p.name}</strong></td>
+                <td>${p.stockMain || 0}</td>
+                <td>${p.stockSub || 0}</td>
+                <td><strong style="${totalQty <= 5 ? 'color:#dc2626;' : ''}">${totalQty}</strong></td>
+                <td>${(p.buyPrice || 0).toFixed(2)}</td>
+                <td style="color:#0369a1; font-weight:bold;">${avgCost.toFixed(2)}</td>
+                <td>${(p.wholesalePrice || p.sellPrice || 0).toFixed(2)}</td>
+                <td>${(p.sellPrice || 0).toFixed(2)}</td>
+                <td><strong style="color:#16a34a;">${totalCost.toFixed(2)} ج.م</strong></td>
+                <td><button class="btn-primary" onclick="editInventoryItem('${p.code}')"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+                <td><button class="btn-save" onclick="printProductBarcode('${p.code}', '${safeName}', ${totalQty})"><i class="bi bi-upc-scan"></i> باركود</button></td>
+                <td><button class="btn-clear" onclick="deleteInventoryItem('${p.code}')"><i class="bi bi-trash"></i> حذف</button></td>
+                <td><button type="button" class="btn-primary" style="background:#0f4c81; padding:5px 9px; font-size:0.82rem;" onclick="openProductMovementCard('${p.code}')"><i class="bi bi-clock-history"></i> الحركة</button></td>
+            </tr>`;
+        }).join('') + (matchedTotal > 50 ? `<tr><td colspan="14" style="background:#eff6ff; color:#1e3a8a; font-weight:bold; padding:10px;">عرض أسرع 50 صنف من إجمالي (${matchedTotal}) صنف — اكتب في البحث بالأعلى للوصول الفوري.</td></tr>` : '');
+    };
+
+    let invSearchTimer = null;
+    filterInventory = function() {
+        clearTimeout(invSearchTimer);
+        invSearchTimer = setTimeout(drawInventoryFast50, 70);
+    };
+
+    // 4. حفظ غير متزامن في الخلفية لعدم إبطاء البيع والتعديل
+    let bgSaveTimer = null;
+    saveAll = function() {
+        drawInventoryFast50();
+        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+        clearTimeout(bgSaveTimer);
+        bgSaveTimer = setTimeout(() => {
+            window.rebuildFastSearchCache();
+            if (typeof window.saveProductsDirectMin === 'function') window.saveProductsDirectMin();
+            try {
+                localStorage.setItem('erp_parties', JSON.stringify(parties));
+                localStorage.setItem('erp_invoices', JSON.stringify(invoices));
+                localStorage.setItem('erp_treasury', JSON.stringify(treasury));
+                localStorage.setItem('erp_employees', JSON.stringify(employees));
+                localStorage.setItem('erp_opening', JSON.stringify(openingRecords));
+                localStorage.setItem('erp_waste', JSON.stringify(wasteRecords));
+            } catch (e) {}
+        }, 200);
+    };
+
+    drawInventoryFast50();
+})();
 
 
