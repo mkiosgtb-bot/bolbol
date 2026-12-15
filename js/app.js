@@ -8658,3 +8658,70 @@ importBackup = function(event) {
     };
     reader.readAsText(file);
 };
+
+// --- تهيئة المحرك للتعامل مع 15,000+ صنف بسرعة الصاروخ بدون أي تجمد ---
+(function enableHighSpeed15kEngine() {
+    // 1. منع حقن عشرات الآلاف من عناصر <option> داخل datalist عند الحفظ
+    const _prevSaveAllFast = saveAll;
+    saveAll = function() {
+        // تفريغ القوائم الضخمة مؤقتاً قبل الحفظ لمنع تجمد المتصفح
+        ['saleCodeList', 'saleNameList', 'purchaseCodeList', 'purchaseNameList', 'saleReturnCodeList', 'saleReturnNameList', 'purchaseReturnCodeList', 'purchaseReturnNameList'].forEach(id => {
+            const dl = document.getElementById(id);
+            if (dl && products.length > 300) dl.innerHTML = '';
+        });
+
+        try {
+            localStorage.setItem('erp_products', JSON.stringify(products));
+            localStorage.setItem('erp_parties', JSON.stringify(parties));
+            localStorage.setItem('erp_invoices', JSON.stringify(invoices));
+            localStorage.setItem('erp_treasury', JSON.stringify(treasury));
+            localStorage.setItem('erp_employees', JSON.stringify(employees));
+            localStorage.setItem('erp_opening', JSON.stringify(openingRecords));
+            localStorage.setItem('erp_waste', JSON.stringify(wasteRecords));
+        } catch (err) {
+            alert('⚠️ تنبيه: مساحة تخزين المتصفح ممتلئة! يرجى أخذ نسخة احتياطية.');
+        }
+
+        if (typeof filterInventory === 'function') filterInventory();
+        if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+    };
+
+    // 2. اقتراحات ذكية فورية عند كتابة حرفين فقط (تعرض أول 25 نتيجة مطابقة فقط من الـ 15,000 صنف)
+    function attachSmartAutocomplete(inputId, listId, searchByCode) {
+        const inp = document.getElementById(inputId);
+        const dl = document.getElementById(listId);
+        if (!inp || !dl) return;
+
+        inp.addEventListener('input', function() {
+            if (products.length <= 300) return;
+            const q = this.value.trim().toLowerCase();
+            if (q.length < 2) {
+                dl.innerHTML = '';
+                return;
+            }
+            const matches = [];
+            for (let i = 0; i < products.length; i++) {
+                const p = products[i];
+                const target = searchByCode ? String(p.code).toLowerCase() : String(p.name).toLowerCase();
+                if (target.includes(q)) {
+                    matches.push(p);
+                    if (matches.length >= 25) break;
+                }
+            }
+            dl.innerHTML = matches.map(p =>
+                searchByCode
+                    ? `<option value="${p.code}">${p.name}</option>`
+                    : `<option value="${p.name}">${p.code}</option>`
+            ).join('');
+        });
+    }
+
+    attachSmartAutocomplete('sale_code', 'saleCodeList', true);
+    attachSmartAutocomplete('sale_name', 'saleNameList', false);
+    attachSmartAutocomplete('purchase_code', 'purchaseCodeList', true);
+    attachSmartAutocomplete('purchase_name', 'purchaseNameList', false);
+    attachSmartAutocomplete('saleReturn_code', 'saleReturnCodeList', true);
+    attachSmartAutocomplete('saleReturn_name', 'saleReturnNameList', false);
+    attachSmartAutocomplete('purchaseReturn_code', 'purchaseReturnCodeList', true);
+    attachSmartAutocomplete('purchaseReturn_name', 'purchaseReturnNameList', false);
+})();
