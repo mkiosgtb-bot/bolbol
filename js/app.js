@@ -9066,3 +9066,40 @@ triggerExcelProductsImport = function() {
 
     fileInput.click();
 };
+// --- إصلاح مهلة الحفظ في IndexedDB ومنع توقف شريط التقدم نهائياً ---
+LargeProductsDB.saveProducts = function(list) {
+    return new Promise(async (resolve) => {
+        // أمان زمني: لا ننتظر أكثر من ثانية ونصف مهما حدث
+        const safetyTimer = setTimeout(() => resolve(false), 1500);
+        try {
+            const db = await this.open();
+            const tx = db.transaction(this.storeName, 'readwrite');
+            const store = tx.objectStore(this.storeName);
+            const req = store.put(list, 'all_products');
+
+            req.onsuccess = () => {
+                clearTimeout(safetyTimer);
+                resolve(true);
+            };
+            req.onerror = () => {
+                clearTimeout(safetyTimer);
+                resolve(false);
+            };
+            tx.onerror = () => {
+                clearTimeout(safetyTimer);
+                resolve(false);
+            };
+        } catch (e) {
+            clearTimeout(safetyTimer);
+            resolve(false);
+        }
+    });
+};
+
+// إزالة أي شريط تقدم عالق حالياً وتحديث الجدول فوراً
+(function clearStuckBannerAndRefresh() {
+    const oldBanner = document.getElementById('importProgressBanner');
+    if (oldBanner) oldBanner.remove();
+    if (typeof filterInventory === 'function') filterInventory();
+    if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+})();
