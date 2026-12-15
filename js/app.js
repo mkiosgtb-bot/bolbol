@@ -9316,3 +9316,135 @@ LargeProductsDB.saveProducts = async function(list) {
     if (typeof filterInventory === 'function') filterInventory();
     if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
 })();
+// --- مستورد إكسيل ذكي ومضمون 100% مع معاينة فورية لأول صفوف الملف ---
+function runGuaranteedCsvImport() {
+    const oldInp = document.getElementById('guaranteedCsvInput');
+    if (oldInp) oldInp.remove();
+
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.id = 'guaranteedCsvInput';
+    inp.accept = '.csv,.txt';
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+
+    inp.onchange = function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+            try {
+                const buffer = evt.target.result;
+                let text = new TextDecoder('utf-8').decode(buffer);
+                if (text.includes('\uFFFD')) {
+                    text = new TextDecoder('windows-1256').decode(buffer);
+                }
+
+                // إزالة علامة BOM إن وجدت
+                text = text.replace(/^\uFEFF/, '');
+                const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+
+                if (lines.length < 2) {
+                    return alert('⚠️ الملف يحتوي على سطر واحد فقط أو فارغ! تأكد أن الملف به صف عناوين وتحته صفوف الأصناف.');
+                }
+
+                // اكتشاف الفاصل تلقائياً (فاصلة منقوطة ; أو فاصلة , أو Tab \t)
+                const headerLine = lines[0];
+                let sep = ',';
+                if (headerLine.includes(';')) sep = ';';
+                else if (headerLine.includes('\t')) sep = '\t';
+
+                const previewCols = lines[1].split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+                const confirmImport = confirm(
+                    `📄 تم قراءة الملف بنجاح (${lines.length - 1} صف).\n\n` +
+                    `معاينة أول صنف في الملف:\n` +
+                    `• الكود: ${previewCols[0] || '(تلقائي)'}\n` +
+                    `• الاسم: ${previewCols[1] || '(فارغ!)'}\n` +
+                    `• كمية الرئيسي: ${previewCols[2] || '0'}\n` +
+                    `• سعر الشراء: ${previewCols[4] || '0'}\n` +
+                    `• سعر البيع: ${previewCols[6] || previewCols[5] || '0'}\n\n` +
+                    `هل البيانات صحيحة وتريد إضافتها للمخزن الآن؟`
+                );
+                if (!confirmImport) return;
+
+                const existingMap = new Map();
+                (products || []).forEach(p => existingMap.set(String(p.code).trim(), p));
+
+                let added = 0;
+                let updated = 0;
+
+                for (let i = 1; i < lines.length; i++) {
+                    const cols = lines[i].split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+                    const name = cols[1] || '';
+                    if (!name) continue;
+
+                    const code = cols[0] || String(100000 + i);
+                    const qMain = parseFloat(cols[2]) || 0;
+                    const qSub = parseFloat(cols[3]) || 0;
+                    const buy = parseFloat(cols[4]) || 0;
+                    const whole = parseFloat(cols[5]) || parseFloat(cols[6]) || 0;
+                    const sell = parseFloat(cols[6]) || whole || 0;
+
+                    const ex = existingMap.get(code);
+                    if (ex) {
+                        ex.name = name;
+                        ex.stockMain = (ex.stockMain || 0) + qMain;
+                        ex.stockSub = (ex.stockSub || 0) + qSub;
+                        if (buy > 0) { ex.buyPrice = buy; ex.avgCost = buy; }
+                        if (whole > 0) ex.wholesalePrice = whole;
+                        if (sell > 0) ex.sellPrice = sell;
+                        updated++;
+                    } else {
+                        const obj = {
+                            code: code, name: name, stockMain: qMain, stockSub: qSub,
+                            buyPrice: buy, avgCost: buy, wholesalePrice: whole, sellPrice: sell
+                        };
+                        products.push(obj);
+                        existingMap.set(code, obj);
+                        added++;
+                    }
+                }
+
+                // حفظ سريع في الذاكرة وعرض الجدول فوراً
+                try {
+                    const minArr = products.map(p => [
+                        p.code, p.name, p.stockMain || 0, p.stockSub || 0,
+                        p.buyPrice || 0, p.avgCost || 0, p.wholesalePrice || 0, p.sellPrice || 0
+                    ]);
+                    localStorage.setItem('erp_p_min', JSON.stringify(minArr));
+                } catch (storageErr) {
+                    console.warn('Storage limit:', storageErr);
+                }
+
+                if (typeof filterInventory === 'function') filterInventory();
+                if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+
+                alert(`✅ تم إضافة الأصناف للمخزن بنجاح!\n• أصناف جديدة: ${added}\n• أصناف محدّثة: ${updated}`);
+            } catch (err) {
+                alert('❌ حدث خطأ أثناء قراءة الملف: ' + err.message);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    inp.click();
+}
+
+// إعادة ربط قائمة "أدوات المخزن" مباشرة بالدالة المضمونة
+(function rebindInventoryDropdownGuaranteed() {
+    const oldSel = document.getElementById('inventoryToolsSelect');
+    if (!oldSel) return;
+
+    const newSel = oldSel.cloneNode(true);
+    oldSel.parentNode.replaceChild(newSel, oldSel);
+
+    newSel.addEventListener('change', function() {
+        const val = this.value;
+        this.value = '';
+        if (val === 'export_excel') exportInventoryToExcelCSV();
+        else if (val === 'import_excel') runGuaranteedCsvImport();
+        else if (val === 'download_tpl') downloadExcelImportTemplate();
+        else if (val === 'check_unpriced') showUnpricedProductsAlert();
+    });
+})();
