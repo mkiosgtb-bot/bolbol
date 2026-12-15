@@ -9103,3 +9103,66 @@ LargeProductsDB.saveProducts = function(list) {
     if (typeof filterInventory === 'function') filterInventory();
     if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
 })();
+// --- الحل النهائي لمنع توقف IndexedDB وحفظ الـ 15,000 بند فوراً بدون أي انتظار ---
+LargeProductsDB.open = function() {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), 500);
+        try {
+            const req = indexedDB.open(this.dbName, 1);
+            req.onupgradeneeded = e => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                    db.createObjectStore(this.storeName);
+                }
+            };
+            req.onsuccess = e => { clearTimeout(timer); resolve(e.target.result); };
+            req.onerror = () => { clearTimeout(timer); resolve(null); };
+            req.onblocked = () => { clearTimeout(timer); resolve(null); };
+        } catch (err) {
+            clearTimeout(timer);
+            resolve(null);
+        }
+    });
+};
+
+LargeProductsDB.saveProducts = async function(list) {
+    const db = await this.open();
+    if (!db) {
+        // حفظ احتياطي مضغوط في localStorage إذا كان IndexedDB محظوراً
+        try {
+            const compact = list.map(p => [p.code, p.name, p.stockMain || 0, p.stockSub || 0, p.buyPrice || 0, p.avgCost || 0, p.wholesalePrice || 0, p.sellPrice || 0]);
+            localStorage.setItem('erp_products_compact', JSON.stringify(compact));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 800);
+        try {
+            const tx = db.transaction(this.storeName, 'readwrite');
+            tx.objectStore(this.storeName).put(list, 'all_products');
+            tx.oncomplete = () => { clearTimeout(timer); resolve(true); };
+            tx.onerror = () => { clearTimeout(timer); resolve(false); };
+        } catch (e) {
+            clearTimeout(timer);
+            resolve(false);
+        }
+    });
+};
+
+// استرجاع البيانات المضغوطة تلقائياً عند الفتح إن وجدت
+(function loadCompactProductsIfAny() {
+    const raw = localStorage.getItem('erp_products_compact');
+    if (raw && (!products || products.length === 0)) {
+        try {
+            const arr = JSON.parse(raw);
+            products = arr.map(c => ({
+                code: c[0], name: c[1], stockMain: c[2], stockSub: c[3],
+                buyPrice: c[4], avgCost: c[5], wholesalePrice: c[6], sellPrice: c[7]
+            }));
+            if (typeof filterInventory === 'function') filterInventory();
+            if (typeof updateExecutiveKPIs === 'function') updateExecutiveKPIs();
+        } catch (e) {}
+    }
+})();
