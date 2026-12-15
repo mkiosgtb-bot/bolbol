@@ -8725,7 +8725,6 @@ importBackup = function(event) {
     attachSmartAutocomplete('purchaseReturn_code', 'purchaseReturnCodeList', true);
     attachSmartAutocomplete('purchaseReturn_name', 'purchaseReturnNameList', false);
 })();
-
 // --- معالج استيراد الملفات الضخمة (15,000+ بند) على دفعات ذكية بدون أي تجمد للمتصفح ---
 triggerExcelProductsImport = function() {
     const oldInp = document.getElementById('hiddenExcelProductsInput');
@@ -8895,6 +8894,8 @@ const LargeProductsDB = {
         }
     }
 };
+
+
 
 
 // تحميل الأصناف الضخمة من IndexedDB تلقائياً عند فتح البرنامج
