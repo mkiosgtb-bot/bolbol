@@ -9685,4 +9685,25 @@ filterInventory();
     drawInventoryFast50();
 })();
 
+// --- ضمان حفظ حذف البنود والفواتير فوراً في نفس اللحظة حتى لا تعود بعد الريفرش ---
+const _prevRemoveCartItemImmediate = removeCartItem;
+removeCartItem = function(mode, index) {
+    _prevRemoveCartItemImmediate(mode, index);
+
+    // حفظ الفواتير والمسودات فوراً بدون أي تأخير زمني
+    try {
+        const ledger = document.getElementById(`${mode}Ledger`) ? document.getElementById(`${mode}Ledger`).value.trim() || '1' : '1';
+        if ((carts[mode] || []).length === 0) {
+            localStorage.removeItem(`erp_draft_${mode}_${ledger}`);
+        } else {
+            localStorage.setItem(`erp_draft_${mode}_${ledger}`, JSON.stringify(carts[mode]));
+        }
+        localStorage.setItem('erp_invoices', JSON.stringify(invoices));
+        localStorage.setItem('erp_parties', JSON.stringify(parties));
+        localStorage.setItem('erp_treasury', JSON.stringify(treasury));
+        if (typeof window.saveProductsDirectMin === 'function') {
+            window.saveProductsDirectMin();
+        }
+    } catch (e) {}
+};
 
