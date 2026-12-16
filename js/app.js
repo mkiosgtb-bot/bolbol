@@ -8776,3 +8776,93 @@ importBackup = function(event) {
 
     filterInventory();
 })();
+// --- ضبط حذف وتعديل بنود المشتريات ليخصم كمية المشتريات فقط ويبقي على رصيد المخزن السابق ---
+(function protectInventoryStockOnPurchaseDelete() {
+    // 1. حماية دالة حذف البند من الفاتورة (removeCartItem) عند حذف بند مشتريات
+    const _origRemoveCartItem = removeCartItem;
+    removeCartItem = function(mode, index) {
+        if (mode !== 'purchase') {
+            return _origRemoveCartItem(mode, index);
+        }
+
+        const itemToRemove = (carts.purchase || [])[index];
+        if (!itemToRemove) return;
+
+        // حفظ نسخة من الصنف قبل الحذف في حال قام الكود الأصلي بحذفه من مصفوفة products
+        const prodBefore = (products || []).find(p => String(p.code).trim() === String(itemToRemove.code).trim());
+        const snapshotBefore = prodBefore ? JSON.parse(JSON.stringify(prodBefore)) : null;
+        const warehouse = document.getElementById('purchaseWarehouse') ? document.getElementById('purchaseWarehouse').value : 'main';
+        const removedQty = parseFloat(itemToRemove.qty) || 0;
+
+        // تنفيذ الحذف الطبيعي للفاتورة والعميل والخزينة
+        _origRemoveCartItem(mode, index);
+
+        // التأكد أن الصنف ما زال موجوداً في المخزن وأن رصيده = الرصيد قبل الحذف مطروحاً منه كمية البند المحذوف فقط
+        if (snapshotBefore) {
+            let prodAfter = (products || []).find(p => String(p.code).trim() === String(itemToRemove.code).trim());
+            if (!prodAfter) {
+                // إذا قام الكود الأصلي بحذف الصنف بالكامل، نعيده فوراً ونخصم كمية المشتريات المحذوفة فقط
+                prodAfter = snapshotBefore;
+                if (warehouse === 'main') {
+                    prodAfter.stockMain = Math.max(0, (parseFloat(snapshotBefore.stockMain) || 0) - removedQty);
+                } else {
+                    prodAfter.stockSub = Math.max(0, (parseFloat(snapshotBefore.stockSub) || 0) - removedQty);
+                }
+                products.push(prodAfter);
+            } else {
+                // التأكد أن الرصيد في المخزن مضبوط بالمللي (الرصيد السابق - الكمية المحذوفة فقط)
+                if (warehouse === 'main') {
+                    prodAfter.stockMain = Math.max(0, (parseFloat(snapshotBefore.stockMain) || 0) - removedQty);
+                } else {
+                    prodAfter.stockSub = Math.max(0, (parseFloat(snapshotBefore.stockSub) || 0) - removedQty);
+                }
+            }
+            saveAll();
+        }
+    };
+
+    // 2. حماية دالة عكس تأثير الفاتورة (revertInvoiceEffects) عند مسح فاتورة مشتريات بالكامل
+    if (typeof revertInvoiceEffects === 'function') {
+        const _origRevertEffects = revertInvoiceEffects;
+        revertInvoiceEffects = function(inv) {
+            if (!inv || inv.type !== 'مشتريات') {
+                return _origRevertEffects(inv);
+            }
+
+            // أخذ لقطة لجميع أصناف الفاتورة قبل عكس التأثير
+            const snapshots = {};
+            (inv.items || []).forEach(it => {
+                const p = (products || []).find(pr => String(pr.code).trim() === String(it.code).trim());
+                if (p) {
+                    snapshots[String(it.code).trim()] = {
+                        prod: JSON.parse(JSON.stringify(p)),
+                        qty: parseFloat(it.qty) || 0
+                    };
+                }
+            });
+
+            _origRevertEffects(inv);
+
+            // استعادة أي صنف تم حذفه بالخطأ وخصم كمية الفاتورة فقط من رصيده السابق
+            Object.keys(snapshots).forEach(code => {
+                const info = snapshots[code];
+                let existing = (products || []).find(pr => String(pr.code).trim() === code);
+                if (!existing) {
+                    existing = info.prod;
+                    if (inv.warehouse === 'main') {
+                        existing.stockMain = Math.max(0, (parseFloat(info.prod.stockMain) || 0) - info.qty);
+                    } else {
+                        existing.stockSub = Math.max(0, (parseFloat(info.prod.stockSub) || 0) - info.qty);
+                    }
+                    products.push(existing);
+                } else {
+                    if (inv.warehouse === 'main') {
+                        existing.stockMain = Math.max(0, (parseFloat(info.prod.stockMain) || 0) - info.qty);
+                    } else {
+                        existing.stockSub = Math.max(0, (parseFloat(info.prod.stockSub) || 0) - info.qty);
+                    }
+                }
+            });
+        };
+    }
+})();
