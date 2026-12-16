@@ -9363,6 +9363,10 @@ window.generateSingleStickerHtml = function(code, itemName, itemPrice) {
 };
 // --- تأمين تحميل مكتبة JsBarcode الحقيقية وضمان قراءة مسدس الاسكانر 100% ---
 (function ensureScannerReadableBarcode() {
+    if (typeof JsBarcode === 'undefined' && !document.getElementById('jsbarcode-cdn-lib')) {
+        const s = document.createElement('script');
+        s.id = 'jsbarcode-cdn-lib';
+       
         s.onload = function() {
             if (typeof updateBarcodePreviewLive === 'function' && document.getElementById('barcodeDesignerModal')?.style.display === 'flex') {
                 updateBarcodePreviewLive();
