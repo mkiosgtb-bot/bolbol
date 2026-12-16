@@ -9610,3 +9610,11 @@ saveBarcodeDesignerChanges = function() {
     if (sel) barcodeSettings.orientationMode = sel.value;
     _prevSaveBcDesigner();
 };
+// --- تسريع الفتح والريفرش أوفلاين (0 ثانية انتظار) عند عدم وجود إنترنت ---
+(function instantOfflineBoot() {
+    if (!navigator.onLine || location.protocol === 'file:') {
+        document.querySelectorAll('link[href^="http"], script[src^="http"]').forEach(el => {
+            el.remove();
+        });
+    }
+})();
