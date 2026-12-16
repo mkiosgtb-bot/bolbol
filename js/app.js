@@ -9363,10 +9363,6 @@ window.generateSingleStickerHtml = function(code, itemName, itemPrice) {
 };
 // --- تأمين تحميل مكتبة JsBarcode الحقيقية وضمان قراءة مسدس الاسكانر 100% ---
 (function ensureScannerReadableBarcode() {
-    if (typeof JsBarcode === 'undefined' && !document.getElementById('jsbarcode-cdn-lib')) {
-        const s = document.createElement('script');
-        s.id = 'jsbarcode-cdn-lib';
-        s.src = 'https://jsdelivr.net';
         s.onload = function() {
             if (typeof updateBarcodePreviewLive === 'function' && document.getElementById('barcodeDesignerModal')?.style.display === 'flex') {
                 updateBarcodePreviewLive();
@@ -9610,8 +9606,3 @@ saveBarcodeDesignerChanges = function() {
     if (sel) barcodeSettings.orientationMode = sel.value;
     _prevSaveBcDesigner();
 };
-// --- إزالة محاولة تحميل JsBarcode من الإنترنت لأن المحرك الأوفلاين المدمج يعمل بالكامل بدون نت ---
-(function removeExternalBarcodeCdn() {
-    const cdnTag = document.getElementById('jsbarcode-cdn-lib');
-    if (cdnTag) cdnTag.remove();
-})();
