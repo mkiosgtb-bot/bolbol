@@ -9610,3 +9610,8 @@ saveBarcodeDesignerChanges = function() {
     if (sel) barcodeSettings.orientationMode = sel.value;
     _prevSaveBcDesigner();
 };
+// --- إزالة محاولة تحميل JsBarcode من الإنترنت لأن المحرك الأوفلاين المدمج يعمل بالكامل بدون نت ---
+(function removeExternalBarcodeCdn() {
+    const cdnTag = document.getElementById('jsbarcode-cdn-lib');
+    if (cdnTag) cdnTag.remove();
+})();
