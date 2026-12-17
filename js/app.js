@@ -10016,3 +10016,29 @@ window.importProductsOfflineCSV = function() {
         reader.readAsArrayBuffer(file);
     };
 })();
+// --- قفل أمان لمنع التكرار المتداخل (Infinite Loop) وتجميد المعالج نهائياً ---
+(function breakInfiniteRenderLoops() {
+    let isFiltering = false;
+    const _prevFilter = filterInventory;
+    filterInventory = function() {
+        if (isFiltering) return;
+        isFiltering = true;
+        try {
+            if (typeof _prevFilter === 'function') _prevFilter();
+        } finally {
+            setTimeout(() => { isFiltering = false; }, 100);
+        }
+    };
+
+    let isSaving = false;
+    const _prevSave = saveAll;
+    saveAll = function() {
+        if (isSaving) return;
+        isSaving = true;
+        try {
+            if (typeof _prevSave === 'function') _prevSave();
+        } finally {
+            setTimeout(() => { isSaving = false; }, 100);
+        }
+    };
+})();
