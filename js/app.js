@@ -10145,7 +10145,6 @@ if (!navigator.onLine || location.protocol === 'file:') {
 
     filterInventory();
 })();
-
 // =========================================================================
 // تسريع تبويب المخزن وبيانات الأصناف ومحضر الجرد (0.001 ثانية فتح)
 // =========================================================================
@@ -10216,7 +10215,6 @@ if (!navigator.onLine || location.protocol === 'file:') {
         };
     }
 })();
-
 // =========================================================================
 // تعديل حذف المشتريات: خصم الكمية المشتراة فقط وإرجاع المخزن لرصيده الأصلي (580)
 // =========================================================================
@@ -10334,4 +10332,386 @@ if (!navigator.onLine || location.protocol === 'file:') {
         saveAll();
         alert('✅ تم حذف بند المشتريات وخصم كميته فقط من المخزن مع الإبقاء على الرصيد السابق!');
     };
+})();
+// =========================================================================
+// إضافة فلاتر (المخزن الرئيسي / المخزن الفرعي / إخفاء وإظهار المصفّر) في أدوات المخزن
+// =========================================================================
+(function addWarehouseAndZeroStockFilters() {
+    window.invWarehouseFilterMode = 'all'; // 'all' | 'main' | 'sub'
+    window.hideZeroStockItems = false;
+
+    // 1. تحديث دالة عرض جدول المخزن لدعم الفلاتر الثلاثة مع الحفاظ على السرعة الفائقة
+    const _prevFilterInv = typeof filterInventory === 'function' ? filterInventory : null;
+    filterInventory = function() {
+        const tbody = document.getElementById('inventoryBody');
+        if (!tbody) return;
+
+        const lowStockCount = (products || []).filter(p => ((p.stockMain || 0) + (p.stockSub || 0)) <= 5).length;
+        const lowBtn = document.getElementById('btnLowStockFilter');
+        if (lowBtn && typeof showOnlyLowStock !== 'undefined') {
+            lowBtn.innerHTML = showOnlyLowStock
+                ? `<i class="bi bi-eye"></i> عرض كل الأصناف (النواقص: ${lowStockCount})`
+                : `<i class="bi bi-exclamation-triangle-fill"></i> نواقص المخزن (${lowStockCount})`;
+        }
+
+        const searchEl = document.getElementById('inventorySearch');
+        const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+
+        const matched = (products || []).filter(p => {
+            const mainQty = parseFloat(p.stockMain) || 0;
+            const subQty = parseFloat(p.stockSub) || 0;
+            const totalQty = mainQty + subQty;
+
+            if (typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock && totalQty > 5) return false;
+            if (window.invWarehouseFilterMode === 'main' && mainQty <= 0) return false;
+            if (window.invWarehouseFilterMode === 'sub' && subQty <= 0) return false;
+            if (window.hideZeroStockItems && totalQty <= 0) return false;
+
+            return !query || String(p.code).toLowerCase().includes(query) || String(p.name).toLowerCase().includes(query);
+        });
+
+        // تحديث نص الخيارات في القائمة المنسدلة وشريط الحالة
+        updateInventoryFilterLabels(matched.length);
+
+        const table = tbody.closest('table');
+        if (table) {
+            const headRow = table.querySelector('thead tr');
+            if (headRow && !headRow.querySelector('.item-card-th')) {
+                const th = document.createElement('th');
+                th.className = 'item-card-th';
+                th.innerText = 'حركة الصنف';
+                headRow.appendChild(th);
+            }
+        }
+
+        const visibleList = matched.slice(0, 120);
+        let html = visibleList.map(p => {
+            const mainQty = p.stockMain || 0;
+            const subQty = p.stockSub || 0;
+            const totalQty = mainQty + subQty;
+            const avgCost = typeof getProductAvgCost === 'function' ? getProductAvgCost(p) : (p.buyPrice || 0);
+            const totalCost = totalQty * avgCost;
+            const safeName = String(p.name || '').replace(/'/g, "\\'");
+            const rowBg = ((typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock) || totalQty <= 5) ? 'background:#fef2f2;' : '';
+
+            return `<tr style="${rowBg}">
+                <td>${p.code}</td>
+                <td><strong>${p.name}</strong></td>
+                <td style="${window.invWarehouseFilterMode === 'main' ? 'background:#dbeafe; font-weight:900; color:#1e3a8a;' : ''}">${mainQty}</td>
+                <td style="${window.invWarehouseFilterMode === 'sub' ? 'background:#dcfce7; font-weight:900; color:#15803d;' : ''}">${subQty}</td>
+                <td><strong style="color:${totalQty <= 5 ? '#dc2626' : '#1e3a8a'};">${totalQty}</strong></td>
+                <td>${(p.buyPrice || 0).toFixed(2)}</td>
+                <td style="color:#0369a1; font-weight:bold;">${avgCost.toFixed(2)}</td>
+                <td>${(p.wholesalePrice || p.sellPrice || 0).toFixed(2)}</td>
+                <td>${(p.sellPrice || 0).toFixed(2)}</td>
+                <td><strong style="color:#16a34a;">${totalCost.toFixed(2)} ج.م</strong></td>
+                <td><button class="btn-primary" onclick="editInventoryItem('${p.code}')"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+                <td><button class="btn-save" onclick="printProductBarcode('${p.code}', '${safeName}', ${totalQty})"><i class="bi bi-upc-scan"></i> باركود</button></td>
+                <td><button class="btn-clear" onclick="deleteInventoryItem('${p.code}')"><i class="bi bi-trash"></i> حذف</button></td>
+                <td><button type="button" class="btn-primary" style="background:#0f4c81; padding:5px 9px; font-size:0.82rem;" onclick="openProductMovementCard('${p.code}')"><i class="bi bi-clock-history"></i> الحركة</button></td>
+            </tr>`;
+        }).join('');
+
+        if (matched.length > 120) {
+            html += `<tr><td colspan="14" style="background:#eff6ff; color:#1e3a8a; font-weight:bold; padding:10px;">يتم عرض أول 120 صنف من إجمالي (${matched.length}) صنف لسرعة الأداء — اكتب اسم أو كود الصنف في البحث للوصول الفوري.</td></tr>`;
+        }
+
+        tbody.innerHTML = html || '<tr><td colspan="14" style="color:#64748b; padding:15px;">لا توجد أصناف مطابقة للفلتر أو البحث الحالي.</td></tr>';
+    };
+
+    function updateInventoryFilterLabels(matchedCount) {
+        const sel = document.getElementById('inventoryToolsSelect');
+        if (sel) {
+            const optMain = sel.querySelector('option[value="filter_main_wh"]');
+            const optSub = sel.querySelector('option[value="filter_sub_wh"]');
+            const optZero = sel.querySelector('option[value="toggle_zero_items"]');
+
+            if (optMain) {
+                optMain.innerText = window.invWarehouseFilterMode === 'main'
+                    ? '✅ المخزن الرئيسي فقط (مفعّل - اضغط لإلغائه)'
+                    : '🏢 عرض أصناف المخزن الرئيسي فقط';
+            }
+            if (optSub) {
+                optSub.innerText = window.invWarehouseFilterMode === 'sub'
+                    ? '✅ المخزن الفرعي فقط (مفعّل - اضغط لإلغائه)'
+                    : '🏬 عرض أصناف المخزن الفرعي فقط';
+            }
+            if (optZero) {
+                optZero.innerText = window.hideZeroStockItems
+                    ? '👁️ إظهار البنود المصفّرة (رصيد 0)'
+                    : '🚫 إخفاء البنود المصفّرة (رصيد 0)';
+            }
+        }
+
+        // شريط حالة يظهر بجانب القائمة المنسدلة يوضح الفلتر النشط وعدد الأصناف
+        let badge = document.getElementById('activeInvFilterBadge');
+        const wrap = document.getElementById('inventoryToolsSelectWrapper');
+        if (wrap && !badge) {
+            badge = document.createElement('span');
+            badge.id = 'activeInvFilterBadge';
+            badge.style.cssText = 'display:inline-flex; align-items:center; gap:6px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:5px 10px; border-radius:8px; font-weight:bold; font-size:0.85rem;';
+            wrap.appendChild(badge);
+        }
+
+        if (badge) {
+            const activeParts = [];
+            if (window.invWarehouseFilterMode === 'main') activeParts.push('المخزن الرئيسي فقط');
+            if (window.invWarehouseFilterMode === 'sub') activeParts.push('المخزن الفرعي فقط');
+            if (window.hideZeroStockItems) activeParts.push('مخفي المصفّر');
+
+            if (activeParts.length > 0) {
+                badge.style.display = 'inline-flex';
+                badge.innerHTML = `<span>الفلتر: ${activeParts.join(' + ')} (${matchedCount} صنف)</span> <button type="button" onclick="window.invWarehouseFilterMode='all'; window.hideZeroStockItems=false; filterInventory();" style="background:#dc2626; color:#fff; border:none; border-radius:5px; padding:2px 7px; cursor:pointer; font-size:0.78rem;">عرض الكل</button>`;
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+    }
+
+    // 2. حقن الخيارات الثلاثة داخل قائمة "أدوات المخزن"
+    const sel = document.getElementById('inventoryToolsSelect');
+    if (sel) {
+        const newOptions = [
+            { value: 'filter_main_wh', text: '🏢 عرض أصناف المخزن الرئيسي فقط' },
+            { value: 'filter_sub_wh', text: '🏬 عرض أصناف المخزن الفرعي فقط' },
+            { value: 'toggle_zero_items', text: '🚫 إخفاء البنود المصفّرة (رصيد 0)' }
+        ];
+
+        newOptions.forEach(item => {
+            if (!sel.querySelector(`option[value="${item.value}"]`)) {
+                const opt = document.createElement('option');
+                opt.value = item.value;
+                opt.innerText = item.text;
+                sel.appendChild(opt);
+            }
+        });
+
+        sel.addEventListener('change', function() {
+            const val = this.value;
+            if (val === 'filter_main_wh') {
+                this.value = '';
+                window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'main') ? 'all' : 'main';
+                filterInventory();
+            } else if (val === 'filter_sub_wh') {
+                this.value = '';
+                window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'sub') ? 'all' : 'sub';
+                filterInventory();
+            } else if (val === 'toggle_zero_items') {
+                this.value = '';
+                window.hideZeroStockItems = !window.hideZeroStockItems;
+                filterInventory();
+            }
+        });
+    }
+
+    filterInventory();
+})();
+// =========================================================================
+// ربط فوري ومباشر 100% لفلاتر (المخزن الرئيسي / الفرعي / إخفاء المصفّر)
+// =========================================================================
+document.addEventListener('change', function(e) {
+    if (!e.target || e.target.id !== 'inventoryToolsSelect') return;
+
+    const val = e.target.value;
+    if (val === 'filter_main_wh') {
+        e.target.value = '';
+        window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'main') ? 'all' : 'main';
+        if (typeof filterInventory === 'function') filterInventory();
+    } else if (val === 'filter_sub_wh') {
+        e.target.value = '';
+        window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'sub') ? 'all' : 'sub';
+        if (typeof filterInventory === 'function') filterInventory();
+    } else if (val === 'toggle_zero_items') {
+        e.target.value = '';
+        window.hideZeroStockItems = !window.hideZeroStockItems;
+        if (typeof filterInventory === 'function') filterInventory();
+    }
+}, true);
+// =========================================================================
+// أزرار مباشرة فوق المخزن: إخفاء المخزن الآخر بالكامل + إخفاء/إظهار المصفّر
+// =========================================================================
+(function installDirectWarehouseToggleButtons() {
+    window.invWarehouseFilterMode = 'all'; // 'all' | 'main' | 'sub'
+    window.hideZeroStockItems = false;
+
+    // 1. إنشاء شريط الأزرار المباشرة فوق جدول المخزن مباشرةً
+    function ensureWarehouseButtonsBar() {
+        const invSec = document.getElementById('inventory');
+        if (!invSec) return;
+
+        let bar = document.getElementById('directWarehouseToggleBar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'directWarehouseToggleBar';
+            bar.style.cssText = 'display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 12px 0;';
+
+            bar.innerHTML = `
+                <button type="button" id="btnToggleMainWhOnly" class="btn-primary" style="background:#1e40af;">
+                    <i class="bi bi-building"></i> المخزن الرئيسي فقط
+                </button>
+                <button type="button" id="btnToggleSubWhOnly" class="btn-primary" style="background:#0f766e;">
+                    <i class="bi bi-shop"></i> المخزن الفرعي فقط
+                </button>
+                <button type="button" id="btnToggleHideZeroStock" class="btn-primary" style="background:#64748b;">
+                    <i class="bi bi-eye-slash"></i> إخفاء المصفّر (0)
+                </button>
+            `;
+
+            const stockTable = document.querySelector('#invStockSection table');
+            if (stockTable && stockTable.parentNode) {
+                stockTable.parentNode.insertBefore(bar, stockTable);
+            } else {
+                invSec.insertBefore(bar, invSec.firstChild);
+            }
+
+            document.getElementById('btnToggleMainWhOnly').onclick = function() {
+                window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'main') ? 'all' : 'main';
+                filterInventory();
+            };
+
+            document.getElementById('btnToggleSubWhOnly').onclick = function() {
+                window.invWarehouseFilterMode = (window.invWarehouseFilterMode === 'sub') ? 'all' : 'sub';
+                filterInventory();
+            };
+
+            document.getElementById('btnToggleHideZeroStock').onclick = function() {
+                window.hideZeroStockItems = !window.hideZeroStockItems;
+                filterInventory();
+            };
+        }
+    }
+
+    function updateWarehouseButtonsAppearance() {
+        const btnMain = document.getElementById('btnToggleMainWhOnly');
+        const btnSub = document.getElementById('btnToggleSubWhOnly');
+        const btnZero = document.getElementById('btnToggleHideZeroStock');
+
+        if (btnMain) {
+            if (window.invWarehouseFilterMode === 'main') {
+                btnMain.style.background = '#16a34a';
+                btnMain.style.outline = '3px solid #fbbf24';
+                btnMain.innerHTML = '<i class="bi bi-check-circle-fill"></i> المخزن الرئيسي فقط (مفعّل)';
+            } else {
+                btnMain.style.background = '#1e40af';
+                btnMain.style.outline = 'none';
+                btnMain.innerHTML = '<i class="bi bi-building"></i> المخزن الرئيسي فقط';
+            }
+        }
+
+        if (btnSub) {
+            if (window.invWarehouseFilterMode === 'sub') {
+                btnSub.style.background = '#16a34a';
+                btnSub.style.outline = '3px solid #fbbf24';
+                btnSub.innerHTML = '<i class="bi bi-check-circle-fill"></i> المخزن الفرعي فقط (مفعّل)';
+            } else {
+                btnSub.style.background = '#0f766e';
+                btnSub.style.outline = 'none';
+                btnSub.innerHTML = '<i class="bi bi-shop"></i> المخزن الفرعي فقط';
+            }
+        }
+
+        if (btnZero) {
+            if (window.hideZeroStockItems) {
+                btnZero.style.background = '#dc2626';
+                btnZero.style.outline = '3px solid #fbbf24';
+                btnZero.innerHTML = '<i class="bi bi-eye"></i> إظهار البنود المصفّرة (0)';
+            } else {
+                btnZero.style.background = '#64748b';
+                btnZero.style.outline = 'none';
+                btnZero.innerHTML = '<i class="bi bi-eye-slash"></i> إخفاء المصفّر (0)';
+            }
+        }
+    }
+
+    // 2. تحديث دالة عرض جدول المخزن لإخفاء عمود المخزن الآخر بالكامل وحساب الكمية والقيمة للمخزن المختار فقط
+    filterInventory = function() {
+        ensureWarehouseButtonsBar();
+        updateWarehouseButtonsAppearance();
+
+        const tbody = document.getElementById('inventoryBody');
+        if (!tbody) return;
+
+        const mode = window.invWarehouseFilterMode; // 'all' | 'main' | 'sub'
+        const hideMainCol = (mode === 'sub');
+        const hideSubCol = (mode === 'main');
+
+        // إخفاء أو إظهار رأس العمود (th) للمخزن الرئيسي والفرعي في رأس الجدول
+        const table = tbody.closest('table');
+        if (table) {
+            const headRow = table.querySelector('thead tr');
+            if (headRow) {
+                if (!headRow.querySelector('.item-card-th')) {
+                    const th = document.createElement('th');
+                    th.className = 'item-card-th';
+                    th.innerText = 'حركة الصنف';
+                    headRow.appendChild(th);
+                }
+                const ths = headRow.querySelectorAll('th');
+                if (ths[2]) ths[2].style.display = hideMainCol ? 'none' : '';
+                if (ths[3]) ths[3].style.display = hideSubCol ? 'none' : '';
+            }
+        }
+
+        const lowStockCount = (products || []).filter(p => ((p.stockMain || 0) + (p.stockSub || 0)) <= 5).length;
+        const lowBtn = document.getElementById('btnLowStockFilter');
+        if (lowBtn && typeof showOnlyLowStock !== 'undefined') {
+            lowBtn.innerHTML = showOnlyLowStock
+                ? `<i class="bi bi-eye"></i> عرض كل الأصناف (النواقص: ${lowStockCount})`
+                : `<i class="bi bi-exclamation-triangle-fill"></i> نواقص المخزن (${lowStockCount})`;
+        }
+
+        const searchEl = document.getElementById('inventorySearch');
+        const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+
+        const matched = (products || []).filter(p => {
+            const mainQty = parseFloat(p.stockMain) || 0;
+            const subQty = parseFloat(p.stockSub) || 0;
+            const activeQty = mode === 'main' ? mainQty : (mode === 'sub' ? subQty : (mainQty + subQty));
+
+            if (typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock && activeQty > 5) return false;
+            if (mode === 'main' && mainQty <= 0) return false;
+            if (mode === 'sub' && subQty <= 0) return false;
+            if (window.hideZeroStockItems && activeQty <= 0) return false;
+
+            return !query || String(p.code).toLowerCase().includes(query) || String(p.name).toLowerCase().includes(query);
+        });
+
+        const visibleColsCount = 14 - (hideMainCol ? 1 : 0) - (hideSubCol ? 1 : 0);
+        const visibleList = matched.slice(0, 120);
+
+        let html = visibleList.map(p => {
+            const mainQty = parseFloat(p.stockMain) || 0;
+            const subQty = parseFloat(p.stockSub) || 0;
+            const displayedTotalQty = mode === 'main' ? mainQty : (mode === 'sub' ? subQty : (mainQty + subQty));
+            const avgCost = typeof getProductAvgCost === 'function' ? getProductAvgCost(p) : (p.buyPrice || 0);
+            const totalCost = displayedTotalQty * avgCost;
+            const safeName = String(p.name || '').replace(/'/g, "\\'");
+            const rowBg = ((typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock) || displayedTotalQty <= 5) ? 'background:#fef2f2;' : '';
+
+            return `<tr style="${rowBg}">
+                <td>${p.code}</td>
+                <td><strong>${p.name}</strong></td>
+                <td style="${hideMainCol ? 'display:none;' : ''}">${mainQty}</td>
+                <td style="${hideSubCol ? 'display:none;' : ''}">${subQty}</td>
+                <td><strong style="color:${displayedTotalQty <= 5 ? '#dc2626' : '#1e3a8a'};">${displayedTotalQty}</strong></td>
+                <td>${(p.buyPrice || 0).toFixed(2)}</td>
+                <td style="color:#0369a1; font-weight:bold;">${avgCost.toFixed(2)}</td>
+                <td>${(p.wholesalePrice || p.sellPrice || 0).toFixed(2)}</td>
+                <td>${(p.sellPrice || 0).toFixed(2)}</td>
+                <td><strong style="color:#16a34a;">${totalCost.toFixed(2)} ج.م</strong></td>
+                <td><button class="btn-primary" onclick="editInventoryItem('${p.code}')"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+                <td><button class="btn-save" onclick="printProductBarcode('${p.code}', '${safeName}', ${displayedTotalQty})"><i class="bi bi-upc-scan"></i> باركود</button></td>
+                <td><button class="btn-clear" onclick="deleteInventoryItem('${p.code}')"><i class="bi bi-trash"></i> حذف</button></td>
+                <td><button type="button" class="btn-primary" style="background:#0f4c81; padding:5px 9px; font-size:0.82rem;" onclick="openProductMovementCard('${p.code}')"><i class="bi bi-clock-history"></i> الحركة</button></td>
+            </tr>`;
+        }).join('');
+
+        if (matched.length > 120) {
+            html += `<tr><td colspan="${visibleColsCount}" style="background:#eff6ff; color:#1e3a8a; font-weight:bold; padding:10px;">يتم عرض أول 120 صنف من إجمالي (${matched.length}) صنف لسرعة الأداء — اكتب اسم أو كود الصنف في البحث للوصول الفوري.</td></tr>`;
+        }
+
+        tbody.innerHTML = html || `<tr><td colspan="${visibleColsCount}" style="color:#64748b; padding:15px;">لا توجد أصناف مطابقة للفلتر أو البحث الحالي.</td></tr>`;
+    };
+
+    filterInventory();
 })();
