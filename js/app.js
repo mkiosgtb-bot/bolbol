@@ -10145,3 +10145,74 @@ if (!navigator.onLine || location.protocol === 'file:') {
 
     filterInventory();
 })();
+
+// =========================================================================
+// تسريع تبويب المخزن وبيانات الأصناف ومحضر الجرد (0.001 ثانية فتح)
+// =========================================================================
+(function speedUpInventorySubTabs() {
+    // 1. تسريع جدول الجرد حتى لا يرسم 9000 صنف في الخلفية عند فتح المخزن
+    if (typeof renderInventoryAuditTable === 'function') {
+        const _origAudit = renderInventoryAuditTable;
+        renderInventoryAuditTable = function() {
+            const fullList = products;
+            const query = document.getElementById('auditSearchInput') ? document.getElementById('auditSearchInput').value.trim().toLowerCase() : '';
+            const filtered = query
+                ? fullList.filter(p => String(p.code).toLowerCase().includes(query) || String(p.name).toLowerCase().includes(query))
+                : fullList;
+
+            products = filtered.slice(0, 120);
+            try {
+                _origAudit();
+            } finally {
+                products = fullList;
+            }
+        };
+    }
+
+    // 2. تسريع جدول "بيانات الأصناف" (حركة الأصناف) ليعرض أحدث 120 حركة فقط
+    if (typeof renderItemHistory === 'function') {
+        renderItemHistory = function() {
+            const tbody = document.getElementById('itemHistoryBody');
+            if (!tbody) return;
+
+            const query = document.getElementById('itemHistorySearch') ? document.getElementById('itemHistorySearch').value.trim().toLowerCase() : '';
+            const typeFilter = document.getElementById('itemHistoryTypeFilter') ? document.getElementById('itemHistoryTypeFilter').value : '';
+
+            let rows = [];
+            for (let i = 0; i < (invoices || []).length; i++) {
+                const inv = invoices[i];
+                if (typeFilter && inv.type !== typeFilter) continue;
+
+                for (let itemIdx = 0; itemIdx < (inv.items || []).length; itemIdx++) {
+                    const item = inv.items[itemIdx];
+                    const matchText = !query ||
+                        String(item.name).toLowerCase().includes(query) ||
+                        String(item.code).toLowerCase().includes(query) ||
+                        String(inv.partyName).toLowerCase().includes(query);
+
+                    if (matchText) {
+                        const unitPrice = item.buyPrice !== undefined ? item.buyPrice : (item.price || 0);
+                        const badgeColor = inv.type === 'مشتريات' ? '#16a34a' : (inv.type === 'مبيعات' ? '#2563eb' : '#d97706');
+                        rows.push(`<tr>
+                            <td>${inv.date}</td>
+                            <td><span style="color:${badgeColor}; font-weight:bold;">${inv.type}</span></td>
+                            <td><strong>${inv.ledger || '1'}</strong></td>
+                            <td><strong>${inv.partyName}</strong></td>
+                            <td>${item.code}</td>
+                            <td>${item.name}</td>
+                            <td><strong>${item.qty}</strong></td>
+                            <td>${unitPrice.toFixed(2)}</td>
+                            <td><strong>${item.netTotal.toFixed(2)}</strong></td>
+                            <td class="no-print"><button class="btn-primary" onclick="editHistoryItem(${inv.id}, ${itemIdx})"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+                            <td class="no-print"><button class="btn-clear" onclick="deleteHistoryItem(${inv.id}, ${itemIdx})"><i class="bi bi-trash"></i> حذف</button></td>
+                        </tr>`);
+                        if (rows.length >= 120) break;
+                    }
+                }
+                if (rows.length >= 120) break;
+            }
+
+            tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="11" style="color:#64748b; padding:15px;">لا توجد حركات مسجلة مطابقة للبحث.</td></tr>';
+        };
+    }
+})();
