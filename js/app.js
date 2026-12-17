@@ -10216,3 +10216,122 @@ if (!navigator.onLine || location.protocol === 'file:') {
         };
     }
 })();
+
+// =========================================================================
+// تعديل حذف المشتريات: خصم الكمية المشتراة فقط وإرجاع المخزن لرصيده الأصلي (580)
+// =========================================================================
+(function fixPurchaseDeleteKeepExistingStock() {
+    // 1. حذف بند واحد من سلة المشتريات -> يطرح كميته فقط ويعيد حساب الفاتورة
+    const _origRemoveCartItem = typeof removeCartItem === 'function' ? removeCartItem : null;
+    removeCartItem = function(mode, index) {
+        if (mode !== 'purchase') {
+            if (_origRemoveCartItem) return _origRemoveCartItem(mode, index);
+            return;
+        }
+        const item = (carts.purchase || [])[index];
+        if (!item) return;
+
+        if (!confirm(`هل تريد حذف "${item.name}" (الكمية: ${item.qty}) من فاتورة المشتريات وخصم كميتها فقط من المخزن؟`)) return;
+
+        carts.purchase.splice(index, 1);
+        syncAutoPaidAmount('purchase');
+        syncCurrentInvoiceToSystem('purchase');
+    };
+
+    // 2. مسح فاتورة المشتريات بالكامل -> يعكس كمياتها وفلوسها فقط ويبقي على رصيد المخزن السابق
+    const _origClearCurrentCart = typeof clearCurrentCart === 'function' ? clearCurrentCart : null;
+    clearCurrentCart = function() {
+        const mode = tabToMode[currentTab];
+        if (mode !== 'purchase') {
+            if (_origClearCurrentCart) return _origClearCurrentCart();
+            return;
+        }
+
+        const pageNum = document.getElementById('purchaseLedger').value.trim() || '1';
+        const savedIndex = invoices.findIndex(inv => inv.type === 'مشتريات' && String(inv.ledger).trim() === pageNum);
+
+        if (savedIndex !== -1) {
+            if (!confirm(`⚠️ هل تريد حذف فاتورة المشتريات رقم (${pageNum}) وخصم كمياتها فقط من المخزن وعكس تأثيرها من الخزينة والمورد؟`)) return;
+            revertInvoiceEffects(invoices[savedIndex]);
+            invoices.splice(savedIndex, 1);
+        } else {
+            if (!carts.purchase.length && !document.getElementById('purchaseParty').value.trim()) return;
+            if (!confirm('هل تريد مسح بيانات فاتورة المشتريات المفتوحة؟')) return;
+        }
+
+        carts.purchase = [];
+        document.getElementById('purchaseParty').value = '';
+        document.getElementById('purchasePayment').value = 'cash';
+        if (document.getElementById('purchasePaid')) document.getElementById('purchasePaid').value = '';
+        if (document.getElementById('purchaseInvDiscCash')) document.getElementById('purchaseInvDiscCash').value = '0';
+        if (document.getElementById('purchaseInvDiscPct')) document.getElementById('purchaseInvDiscPct').value = '0';
+        localStorage.removeItem(`erp_draft_purchase_${pageNum}`);
+
+        saveAll();
+        renderCart('purchase');
+    };
+
+    // 3. حذف بند مشتريات من تبويب "بيانات الأصناف / سجل الحركات" -> يطرح كميته فقط
+    const _origDeleteHistoryItem = typeof deleteHistoryItem === 'function' ? deleteHistoryItem : null;
+    deleteHistoryItem = function(invId, itemIdx) {
+        const invIndex = invoices.findIndex(i => i.id === invId);
+        if (invIndex === -1) return;
+        const inv = invoices[invIndex];
+
+        if (inv.type !== 'مشتريات') {
+            if (_origDeleteHistoryItem) return _origDeleteHistoryItem(invId, itemIdx);
+            return;
+        }
+
+        const item = inv.items[itemIdx];
+        if (!item) return;
+
+        if (!confirm(`⚠️ هل تريد حذف حركة شراء "${item.name}" (الكمية: ${item.qty}) وخصم هذه الكمية فقط من المخزن؟`)) return;
+
+        revertInvoiceEffects(inv);
+        inv.items.splice(itemIdx, 1);
+
+        if (inv.items.length === 0) {
+            invoices.splice(invIndex, 1);
+            if (String(activePageNum.purchase) === String(inv.ledger)) {
+                carts.purchase = [];
+                syncAutoPaidAmount('purchase');
+                renderCart('purchase');
+            }
+        } else {
+            const { itemsSubtotal, invDiscCash, invDiscPctValue, finalNetTotal } = getInvoiceDiscountDetails('purchase');
+            inv.total = inv.items.reduce((s, it) => s + it.netTotal, 0);
+            if (inv.method !== 'credit') inv.paid = inv.total;
+            if (inv.paid > inv.total) inv.paid = inv.total;
+            inv.remaining = inv.total - inv.paid;
+
+            const wh = inv.warehouse || 'main';
+            inv.items.forEach(it => {
+                const p = products.find(prod => String(prod.code) === String(it.code));
+                if (!p) return;
+                if (wh === 'main') p.stockMain += it.qty;
+                else p.stockSub += it.qty;
+            });
+
+            const paidMethod = inv.paidMethod || (inv.method === 'credit' ? 'cash' : inv.method);
+            if (inv.paid > 0) {
+                const invRef = `${inv.type}_${inv.ledger}`;
+                treasury.transactions.unshift({ date: inv.date, type: 'صرف مشتريات', method: paidMethod, amount: inv.paid, note: `شراء من ${inv.partyName} (فاتورة ${inv.ledger})`, invRef });
+            }
+
+            if (inv.remaining > 0) {
+                const party = parties.find(p => p.name === inv.partyName && p.type === inv.partyType);
+                if (party) party.balance += inv.remaining;
+            }
+
+            if (String(activePageNum.purchase) === String(inv.ledger)) {
+                carts.purchase = JSON.parse(JSON.stringify(inv.items));
+                syncAutoPaidAmount('purchase');
+                renderCart('purchase');
+            }
+        }
+
+        saveAll();
+        alert('✅ تم حذف بند المشتريات وخصم كميته فقط من المخزن مع الإبقاء على الرصيد السابق!');
+    };
+})();
