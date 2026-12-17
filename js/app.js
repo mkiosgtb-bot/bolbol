@@ -10042,3 +10042,106 @@ window.importProductsOfflineCSV = function() {
         }
     };
 })();
+
+// =========================================================================
+// كود السرعة الفائقة (0 ثانية فتح + منع الصفحة البيضاء ورسالة Wait نهائياً)
+// =========================================================================
+
+// 1. إزالة الروابط الخارجية فوراً عند العمل أوفلاين لمنع انتظار المتصفح
+if (!navigator.onLine || location.protocol === 'file:') {
+    document.querySelectorAll('link[href^="http"], script[src^="http"]').forEach(el => el.remove());
+}
+
+// 2. تسريع جدول المخزن والقائمة المنسدلة (عرض أول 120 صنف فقط + البحث الفوري في الكل)
+(function enableUltraFastInventoryRender() {
+    let isRenderingNow = false;
+
+    const _origFilter = typeof filterInventory === 'function' ? filterInventory : null;
+    filterInventory = function() {
+        if (isRenderingNow) return;
+        isRenderingNow = true;
+        try {
+            const tbody = document.getElementById('inventoryBody');
+            if (!tbody) return;
+
+            const lowStockCount = (products || []).filter(p => ((p.stockMain || 0) + (p.stockSub || 0)) <= 5).length;
+            const lowBtn = document.getElementById('btnLowStockFilter');
+            if (lowBtn && typeof showOnlyLowStock !== 'undefined') {
+                lowBtn.innerHTML = showOnlyLowStock
+                    ? `<i class="bi bi-eye"></i> عرض كل الأصناف (النواقص: ${lowStockCount})`
+                    : `<i class="bi bi-exclamation-triangle-fill"></i> نواقص المخزن (${lowStockCount})`;
+            }
+
+            const searchEl = document.getElementById('inventorySearch');
+            const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+
+            const matched = (products || []).filter(p => {
+                const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+                if (typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock && totalQty > 5) return false;
+                return !query || String(p.code).toLowerCase().includes(query) || String(p.name).toLowerCase().includes(query);
+            });
+
+            const table = tbody.closest('table');
+            if (table) {
+                const headRow = table.querySelector('thead tr');
+                if (headRow && !headRow.querySelector('.item-card-th')) {
+                    const th = document.createElement('th');
+                    th.className = 'item-card-th';
+                    th.innerText = 'حركة الصنف';
+                    headRow.appendChild(th);
+                }
+            }
+
+            const visibleList = matched.slice(0, 120);
+            let html = visibleList.map(p => {
+                const totalQty = (p.stockMain || 0) + (p.stockSub || 0);
+                const avgCost = typeof getProductAvgCost === 'function' ? getProductAvgCost(p) : (p.buyPrice || 0);
+                const totalCost = totalQty * avgCost;
+                const safeName = String(p.name || '').replace(/'/g, "\\'");
+                const rowBg = ((typeof showOnlyLowStock !== 'undefined' && showOnlyLowStock) || totalQty <= 5) ? 'background:#fef2f2;' : '';
+
+                return `<tr style="${rowBg}">
+                    <td>${p.code}</td>
+                    <td><strong>${p.name}</strong></td>
+                    <td>${p.stockMain || 0}</td>
+                    <td>${p.stockSub || 0}</td>
+                    <td><strong style="color:${totalQty <= 5 ? '#dc2626' : '#1e3a8a'};">${totalQty}</strong></td>
+                    <td>${(p.buyPrice || 0).toFixed(2)}</td>
+                    <td style="color:#0369a1; font-weight:bold;">${avgCost.toFixed(2)}</td>
+                    <td>${(p.wholesalePrice || p.sellPrice || 0).toFixed(2)}</td>
+                    <td>${(p.sellPrice || 0).toFixed(2)}</td>
+                    <td><strong style="color:#16a34a;">${totalCost.toFixed(2)} ج.م</strong></td>
+                    <td><button class="btn-primary" onclick="editInventoryItem('${p.code}')"><i class="bi bi-pencil-square"></i> تعديل</button></td>
+                    <td><button class="btn-save" onclick="printProductBarcode('${p.code}', '${safeName}', ${totalQty})"><i class="bi bi-upc-scan"></i> باركود</button></td>
+                    <td><button class="btn-clear" onclick="deleteInventoryItem('${p.code}')"><i class="bi bi-trash"></i> حذف</button></td>
+                    <td><button type="button" class="btn-primary" style="background:#0f4c81; padding:5px 9px; font-size:0.82rem;" onclick="openProductMovementCard('${p.code}')"><i class="bi bi-clock-history"></i> الحركة</button></td>
+                </tr>`;
+            }).join('');
+
+            if (matched.length > 120) {
+                html += `<tr><td colspan="14" style="background:#eff6ff; color:#1e3a8a; font-weight:bold; padding:10px;">يتم عرض أول 120 صنف من إجمالي (${matched.length}) صنف لسرعة الأداء — اكتب اسم أو كود الصنف في البحث للوصول الفوري.</td></tr>`;
+            }
+
+            tbody.innerHTML = html || '<tr><td colspan="14" style="color:#64748b; padding:15px;">لا توجد أصناف مطابقة للبحث.</td></tr>';
+        } finally {
+            isRenderingNow = false;
+        }
+    };
+
+    // تقليل قائمة الاقتراحات لأول 400 صنف لمنع تجميد المتصفح أثناء الكتابة
+    const _origRenderAll = typeof renderAll === 'function' ? renderAll : null;
+    if (_origRenderAll) {
+        renderAll = function() {
+            const fullList = products;
+            if (Array.isArray(products) && products.length > 400) {
+                products = fullList.slice(0, 400);
+                try { _origRenderAll(); } finally { products = fullList; }
+                filterInventory();
+            } else {
+                _origRenderAll();
+            }
+        };
+    }
+
+    filterInventory();
+})();
