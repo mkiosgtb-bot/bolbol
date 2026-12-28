@@ -36,12 +36,22 @@ body {
 }
 
 .brand {
-    font-size: 1.22rem;
+    font-size: 1.25rem;
     font-weight: 800;
     display: flex;
     align-items: center;
     gap: 8px;
     letter-spacing: 0.3px;
+}
+
+
+.brand span.sub-brand {
+    font-size: 0.85rem;
+    background: rgba(56, 189, 248, 0.2);
+    color: #38bdf8;
+    padding: 3px 10px;
+    border-radius: 20px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
 /* زرار الـ 3 شرط للموبايل */
