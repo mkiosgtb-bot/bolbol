@@ -4129,7 +4129,7 @@ function updateShopNotesBadge() {
     const btn = document.getElementById('btnShopNotesModal');
     const pendingCount = shopDailyNotes.filter(function(n) { return !n.done; }).length;
     if (btn) {
-        btn.innerHTML = '<i class="bi bi-journal-text"></i> <span>مفكرة المحل (' + pendingCount + ')</span>';
+        btn.innerHTML = '<i class="bi bi-journal-text"></i> <span>📝 مفكرة المحل (' + pendingCount + ')</span>';
     }
 }
 
@@ -4756,12 +4756,12 @@ function sortPartiesByHighestBalance(partyType) {
         const btnStyle = 'background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.22); color:#ffffff; padding:6px 12px; border-radius:8px; font-size:0.84rem; display:inline-flex; align-items:center; gap:5px; cursor:pointer;';
 
         const topButtons = [
-            { id: 'btnShopNotesModal', html: '<i class="bi bi-journal-text"></i> <span>مفكرة المحل (0)</span>', fn: openShopNotesManager },
-            { id: 'btnGlobalInvSearch', html: '<i class="bi bi-search"></i> <span>بحث الفواتير</span>', fn: openGlobalInvoiceSearch },
-            { id: 'btnInstallmentsModal', html: '<i class="bi bi-calendar2-week"></i> <span>الأقساط والمواعيد</span>', fn: openInstallmentsManager },
-            { id: 'btnCashierModeToggle', html: '<i class="bi bi-unlock"></i> <span>وضع الكاشير</span>', fn: toggleCashierMode },
-            { id: 'btnChangeCashierPin', html: '<i class="bi bi-key"></i> <span>تغيير الباسورد</span>', fn: changeCashierPin },
-            { id: 'btnCompanySettings', html: '<i class="bi bi-building-gear"></i> <span>بيانات الشركة</span>', fn: editCompanySettings }
+            { id: 'btnShopNotesModal', html: '<i class="bi bi-journal-text"></i> <span>📝 مفكرة المحل (0)</span>', fn: openShopNotesManager },
+            { id: 'btnGlobalInvSearch', html: '<i class="bi bi-search"></i> <span>🔍 بحث الفواتير</span>', fn: openGlobalInvoiceSearch },
+            { id: 'btnInstallmentsModal', html: '<i class="bi bi-calendar2-week"></i> <span>📅 الأقساط والمواعيد </span>', fn: openInstallmentsManager },
+            { id: 'btnCashierModeToggle', html: '<i class="bi bi-unlock"></i> <span>🔓 وضع الكاشير </span>', fn: toggleCashierMode },
+            { id: 'btnChangeCashierPin', html: '<i class="bi bi-key"></i> <span>🔑 تغيير الباسورد </span>', fn: changeCashierPin },
+            { id: 'btnCompanySettings', html: '<i class="bi bi-building-gear"></i> <span>🏪 بيانات المحل </span>', fn: editCompanySettings }
         ];
 
         topButtons.forEach(function(item) {
