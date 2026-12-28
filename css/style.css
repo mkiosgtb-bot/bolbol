@@ -746,20 +746,26 @@ button:active {
 }
 
 /* تنسيق الطباعة */
-@media print {
-    body * {
-        visibility: hidden;
+@media screen {
+    #printArea {
+        display: none !important;
     }
-    #printArea,
-    #printArea * {
-        visibility: visible;
+}
+
+@media print {
+    body > *:not(#printArea) {
+        display: none !important;
+    }
+    html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
     }
     #printArea {
-        position: absolute;
-        left: 0;
-        top: 0;
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
         width: 100%;
-        padding: 20px;
         direction: rtl;
     }
     .no-print {
