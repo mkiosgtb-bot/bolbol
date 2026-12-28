@@ -3396,17 +3396,15 @@ function printProductBarcode(code, name, defaultQty) {
 
     const pageW = mode === 'swap_dims' ? rawH : rawW;
     const pageH = mode === 'swap_dims' ? rawW : rawH;
-    const safeH = Math.max(10, pageH - 3);
 
     setDynamicPageRule(
-        '@page { size: ' + pageW + 'mm ' + pageH + 'mm; margin: 0mm !important; }' +
-        'html, body { width: ' + pageW + 'mm !important; height: ' + safeH + 'mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }' +
+        '@page { size: ' + pageW + 'mm ' + pageH + 'mm !important; margin: 0mm !important; }' +
+        'html, body, #printArea { width: ' + pageW + 'mm !important; height: auto !important; margin: 0 !important; padding: 0 !important; }' +
         '.single-barcode-sticker {' +
             'width: ' + pageW + 'mm !important;' +
-            'height: ' + safeH + 'mm !important;' +
-            'max-height: ' + safeH + 'mm !important;' +
+            'height: ' + pageH + 'mm !important;' +
             'box-sizing: border-box !important;' +
-            'padding: 0.5mm 1mm !important;' +
+            'padding: 1mm 1.5mm !important;' +
             'margin: 0 !important;' +
             'overflow: hidden !important;' +
             'display: flex !important;' +
@@ -3416,6 +3414,8 @@ function printProductBarcode(code, name, defaultQty) {
             'text-align: center !important;' +
             'page-break-after: always !important;' +
             'break-after: page !important;' +
+            'page-break-inside: avoid !important;' +
+            'break-inside: avoid !important;' +
             (mode === 'vertical_rotate' ? 'transform: rotate(90deg) !important;' : '') +
         '}' +
         '.single-barcode-sticker:last-child { page-break-after: auto !important; break-after: auto !important; }'
@@ -3430,8 +3430,9 @@ function printProductBarcode(code, name, defaultQty) {
     }
     printDiv.innerHTML = stickersHtml;
 
-    setTimeout(function() { window.print(); }, 120);
+    setTimeout(function() { window.print(); }, 150);
 }
+
 function openBarcodeDesignerModal() {
     let modal = document.getElementById('barcodeDesignerModal');
     if (!modal) {
