@@ -19,23 +19,26 @@
                 <span></span>
                 <span></span>
             </button>
-            <div class="brand"><i class="bi bi-layers-fill"></i> نظام الإدارة الذكي</div>
+        <div class="brand">
+                <span>⚡ ELJOKER</span>
+                <span class="sub-brand" id="headerCompanyName">محل الشرقاوي</span>
+            </div>
             <div class="backup-actions">
-                <button onclick="exportBackup()"><i class="bi bi-cloud-download"></i> <span>نسخ</span></button>
-                <label class="import-btn"><i class="bi bi-cloud-upload"></i> <span>استعادة</span><input type="file" id="importFile" hidden onchange="importBackup(event)"></label>
+                <button onclick="exportBackup()"><i class="bi bi-cloud-download"></i> <span>⬇️ نسخ</span></button>
+                <label class="import-btn"><i class="bi bi-cloud-upload"></i> <span>⬆️ استعادة</span><input type="file" id="importFile" hidden onchange="importBackup(event)"></label>
             </div>
         </div>
         <nav class="tabs" id="mainNavTabs">
-            <button class="tab-btn active" onclick="openTab('purchases', this)"><i class="bi bi-bag-plus"></i> المشتريات</button>
-            <button class="tab-btn" onclick="openTab('sales', this)"><i class="bi bi-cart-check"></i> المبيعات</button>
-            <button class="tab-btn" onclick="openTab('saleReturns', this)"><i class="bi bi-arrow-return-left"></i> مرتجع بيع</button>
-            <button class="tab-btn" onclick="openTab('purchaseReturns', this)"><i class="bi bi-arrow-return-right"></i> مرتجع مشتريات</button>
-            <button class="tab-btn" onclick="openTab('inventory', this)"><i class="bi bi-box-seam"></i> المخزن</button>
-            <button class="tab-btn" onclick="openTab('customers', this)"><i class="bi bi-person-check"></i> العملاء</button>
-            <button class="tab-btn" onclick="openTab('suppliers', this)"><i class="bi bi-truck"></i> الموردين</button>
-            <button class="tab-btn" onclick="openTab('treasury', this)"><i class="bi bi-wallet2"></i> الخزينة والأرباح</button>
-            <button class="tab-btn" onclick="openTab('employees', this)"><i class="bi bi-person-badge"></i> العمال</button>
-            <button class="tab-btn" onclick="openTab('transfers', this)"><i class="bi bi-arrow-left-right"></i> تحويلات المخزن</button>
+            <button class="tab-btn active" onclick="openTab('purchases', this)"><i class="bi bi-bag-plus"></i> 📦 المشتريات</button>
+            <button class="tab-btn" onclick="openTab('sales', this)"><i class="bi bi-cart-check"></i> 🛒 المبيعات</button>
+            <button class="tab-btn" onclick="openTab('saleReturns', this)"><i class="bi bi-arrow-return-left"></i> ↩️ مرتجع بيع</button>
+            <button class="tab-btn" onclick="openTab('purchaseReturns', this)"><i class="bi bi-arrow-return-right"></i> 🔙 مرتجع مشتريات</button>
+            <button class="tab-btn" onclick="openTab('inventory', this)"><i class="bi bi-box-seam"></i> 📋 المخزن</button>
+            <button class="tab-btn" onclick="openTab('customers', this)"><i class="bi bi-person-check"></i> 👥 العملاء</button>
+            <button class="tab-btn" onclick="openTab('suppliers', this)"><i class="bi bi-truck"></i> 🏭 الموردين</button>
+            <button class="tab-btn" onclick="openTab('treasury', this)"><i class="bi bi-wallet2"></i> 💰 الخزينة والأرباح</button>
+            <button class="tab-btn" onclick="openTab('employees', this)"><i class="bi bi-person-badge"></i> 👷 العمال</button>
+            <button class="tab-btn" onclick="openTab('transfers', this)"><i class="bi bi-arrow-left-right"></i>🔄 تحويلات المخزن</button>
         </nav>
     </header>
 
@@ -72,10 +75,10 @@
                     <div class="field-group">
                         <label>طريقة الدفع</label>
                         <select id="purchasePayment" onchange="handlePaymentMethodChange('purchase')">
-                            <option value="cash">كاش</option>
-                            <option value="vodafone">فودافون كاش</option>
-                            <option value="instapay">إنستا باي</option>
-                            <option value="credit">آجل</option>
+                            <option value="cash">💵 كاش</option>
+                            <option value="vodafone">📱 فودافون كاش</option>
+                            <option value="instapay">🏦 إنستا باي</option>
+                            <option value="credit">📝 آجل</option>
                         </select>
                     </div>
                     <div class="field-group">
@@ -193,10 +196,10 @@
                     <div class="field-group">
                         <label>طريقة الدفع</label>
                         <select id="salePayment" onchange="handlePaymentMethodChange('sale')">
-                            <option value="cash">كاش</option>
-                            <option value="vodafone">فودافون كاش</option>
-                            <option value="instapay">إنستا باي</option>
-                            <option value="credit">آجل</option>
+                            <option value="cash">💵 كاش</option>
+                            <option value="vodafone">📱 فودافون كاش</option>
+                            <option value="instapay">🏦 إنستا باي</option>
+                            <option value="credit">📝 آجل</option>
                         </select>
                     </div>
                     <div class="field-group">
@@ -296,10 +299,10 @@
                     <div class="field-group">
                         <label>طريقة الدفع / الرد</label>
                         <select id="saleReturnPayment" onchange="handlePaymentMethodChange('saleReturn')">
-                            <option value="cash">كاش</option>
-                            <option value="vodafone">فودافون كاش</option>
-                            <option value="instapay">إنستا باي</option>
-                            <option value="credit">آجل (خصم من العميل)</option>
+                            <option value="cash">💵 كاش</option>
+                            <option value="vodafone">📱 فودافون كاش</option>
+                            <option value="instapay">🏦 إنستا باي</option>
+                            <option value="credit">📝 آجل</option>
                         </select>
                     </div>
                     <div class="field-group">
@@ -389,10 +392,10 @@
                     <div class="field-group">
                         <label>طريقة الدفع / الاسترداد</label>
                         <select id="purchaseReturnPayment" onchange="handlePaymentMethodChange('purchaseReturn')">
-                            <option value="cash">كاش</option>
-                            <option value="vodafone">فودافون كاش</option>
-                            <option value="instapay">إنستا باي</option>
-                            <option value="credit">آجل (خصم من المورد)</option>
+                             <option value="cash">💵 كاش</option>
+                            <option value="vodafone">📱 فودافون كاش</option>
+                            <option value="instapay">🏦 إنستا باي</option>
+                            <option value="credit">📝 آجل</option>
                         </select>
                     </div>
                     <div class="field-group">
